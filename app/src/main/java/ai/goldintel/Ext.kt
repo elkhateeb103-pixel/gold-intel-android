@@ -135,6 +135,102 @@ object Ext {
         return out
     }
 
+    /** Swing pivots, (index, price, isHigh). */
+    private fun piv(cs: List<C>, left: Int = 3): List<Triple<Int, Double, Boolean>> {
+        val out = ArrayList<Triple<Int, Double, Boolean>>()
+        val n = cs.size
+        var k = left
+        while (k < n - left) {
+            var hh = true
+            var ll = true
+            var j = k - left
+            while (j <= k + left) {
+                if (j != k) {
+                    if (cs[j].h >= cs[k].h) hh = false
+                    if (cs[j].l <= cs[k].l) ll = false
+                }
+                j = j + 1
+            }
+            if (hh) out.add(Triple(k, cs[k].h, true))
+            if (ll) out.add(Triple(k, cs[k].l, false))
+            k = k + 1
+        }
+        out.sortBy { it.first }
+        return out
+    }
+
+    /** Patterns from geometry only: equal-ish highs/lows, head and shoulders,
+     *  and converging triangles. A pattern is only reported when its neckline or
+     *  boundary has actually been broken by a close. */
+    fun patterns(cs: List<C>, atr: Double): List<String> {
+        val out = ArrayList<String>()
+        if (cs.size < 60 || atr.isNaN() || atr <= 0) return out
+        val p = piv(cs)
+        val highs = p.filter { it.third }
+        val lows = p.filter { !it.third }
+        val last = cs[cs.size - 1].c
+        val tol = 0.25 * atr
+
+        if (highs.size >= 2) {
+            val a = highs[highs.size - 2]
+            val b = highs[highs.size - 1]
+            if (abs(a.second - b.second) <= tol && b.first - a.first >= 5) {
+                val neck = lows.filter { it.first > a.first && it.first < b.first }
+                    .minByOrNull { it.second }
+                if (neck != null) {
+                    val broke = last < neck.second
+                    out.add("قمة مزدوجة " + fmt(a.second) + "/" + fmt(b.second) +
+                        " - خط الرقبة " + fmt(neck.second) + (if (broke) " ✓ مكسور" else " (لسه)"))
+                }
+            }
+        }
+        if (lows.size >= 2) {
+            val a = lows[lows.size - 2]
+            val b = lows[lows.size - 1]
+            if (abs(a.second - b.second) <= tol && b.first - a.first >= 5) {
+                val neck = highs.filter { it.first > a.first && it.first < b.first }
+                    .maxByOrNull { it.second }
+                if (neck != null) {
+                    val broke = last > neck.second
+                    out.add("قاع مزدوج " + fmt(a.second) + "/" + fmt(b.second) +
+                        " - خط الرقبة " + fmt(neck.second) + (if (broke) " ✓ مكسور" else " (لسه)"))
+                }
+            }
+        }
+        if (highs.size >= 3) {
+            val l = highs[highs.size - 3]
+            val h = highs[highs.size - 2]
+            val r = highs[highs.size - 1]
+            val midHigher = h.second > l.second && h.second > r.second
+            val shoulders = abs(l.second - r.second) <= 1.5 * tol
+            val between = lows.filter { it.first > l.first && it.first < r.first }
+            if (midHigher && shoulders && between.size >= 2) {
+                val neck = between.minByOrNull { it.second }
+                if (neck != null) {
+                    val broke = last < neck.second
+                    out.add("رأس وكتفين - رقبة " + fmt(neck.second) + (if (broke) " ✓ مكسور" else " (لسه)"))
+                }
+            }
+        }
+        if (highs.size >= 2 && lows.size >= 2) {
+            val h1 = highs[highs.size - 2]
+            val h2 = highs[highs.size - 1]
+            val l1 = lows[lows.size - 2]
+            val l2 = lows[lows.size - 1]
+            if (h2.second < h1.second && l2.second > l1.second) {
+                out.add("مثلث متقارب - قمم هابطة وقيعان صاعدة")
+            }
+            if (abs(h2.second - h1.second) <= tol && l2.second > l1.second) {
+                out.add("مثلث صاعد - قمة أفقية وقيعان صاعدة")
+            }
+            if (abs(l2.second - l1.second) <= tol && h2.second < h1.second) {
+                out.add("مثلث هابط - قاع أفقى وقمم هابطة")
+            }
+        }
+        if (out.isEmpty()) out.add("مفيش نموذج هندسي مكتمل على 5m دلوقتي")
+        return out
+    }
+
     fun diag(c5: List<C>, c15: List<C>, c1h: List<C>): String {
         val sb = StringBuilder()
         val names = ArrayList<String>()
@@ -149,7 +245,7 @@ object Ext {
         while (k < 3) {
             val cs = sets[k]
             if (cs.size < 60) {
-                sb.append(names[k]).append(": بيانات غير كافية\n")
+                sb.append(names[java.lang.Math.min(k, names.size - 1)]).append(": بيانات غير كافية\n")
                 k = k + 1
                 continue
             }
@@ -167,9 +263,9 @@ object Ext {
             sb.append(" | CCI ").append(nz(cci(h, l, c)))
             sb.append("\n   VWAP ").append(nz(vwap(cs)))
             sb.append(" | MFI ").append(nz(mfi(cs)))
-            val p = pivots(cs)
-            if (p.size == 5) {
-                sb.append(" | P ").append(nz(p[0])).append(" R1 ").append(nz(p[1])).append(" S1 ").append(nz(p[2]))
+            val pv = pivots(cs)
+            if (pv.size == 5) {
+                sb.append(" | P ").append(nz(pv[0])).append(" R1 ").append(nz(pv[1])).append(" S1 ").append(nz(pv[2]))
             }
             sb.append("\n")
             k = k + 1
@@ -198,6 +294,13 @@ object Ext {
             while (z < zs.size && z < 4) {
                 sb.append(zs[z].kind).append(" ").append(nz(zs[z].bottom)).append("-").append(nz(zs[z].top)).append("  ")
                 z = z + 1
+            }
+            sb.append("\nالنماذج (5m):\n")
+            val pats = patterns(c5, a5)
+            var q = 0
+            while (q < pats.size) {
+                sb.append("• ").append(pats[q]).append("\n")
+                q = q + 1
             }
         }
         return sb.toString()
