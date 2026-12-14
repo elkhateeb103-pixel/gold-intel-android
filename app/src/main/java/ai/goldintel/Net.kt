@@ -4,8 +4,6 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 
-/** Market data. Every failure is reported as a readable reason; nothing is
- *  filled in or guessed when the source refuses. */
 object Net {
 
     private const val UA = "Mozilla/5.0 (Linux; Android 13; SM-G991B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
@@ -88,9 +86,9 @@ object Net {
         return out
     }
 
-    fun candles(tf: String, rng: String): List<C> {
+    fun candlesFor(symbol: String, tf: String, rng: String): List<C> {
         val iv = if (tf == "1h") "60m" else tf
-        val path = "/v8/finance/chart/GC=F?interval=" + iv + "&range=" + rng
+        val path = "/v8/finance/chart/" + symbol + "?interval=" + iv + "&range=" + rng
         var last = "فشل غير معروف"
         for (h in HOSTS) {
             try {
@@ -103,6 +101,8 @@ object Net {
         }
         throw RuntimeException(last)
     }
+
+    fun candles(tf: String, rng: String): List<C> = candlesFor("GC=F", tf, rng)
 
     fun spot(): Double? {
         return try {
