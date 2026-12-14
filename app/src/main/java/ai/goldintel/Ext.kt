@@ -240,6 +240,13 @@ object Ext {
         return sb.toString()
     }
 
+    private fun thinSession(now: Long): Boolean {
+        val min = ((now / 60000L) % 1440L).toInt()
+        val london = min in 420..960
+        val ny = min in 750..1260
+        return !london && !ny
+    }
+
     private fun strength(adx: Double, e20: Double, e50: Double, atr: Double): Int {
         if (adx.isNaN() || e20.isNaN() || e50.isNaN() || atr.isNaN() || atr <= 0) return -1
         val adxPart = min(adx / 45.0, 1.0) * 60.0
@@ -263,26 +270,49 @@ object Ext {
         return "مفيش تقاطع EMA جديد"
     }
 
+    private fun changePct(symbol: String): Double {
+        return try {
+            val cs = Net.candlesFor(symbol, "1d", "1mo")
+            if (cs.size < 6) Double.NaN else {
+                val last = cs[cs.size - 1].c
+                val base = cs[cs.size - 6].c
+                if (base > 0) (last - base) / base * 100.0 else Double.NaN
+            }
+        } catch (e: Exception) {
+            Double.NaN
+        }
+    }
+
     private fun crossAsset(): String {
         val sb = StringBuilder()
         val names = listOf(Pair("SI=F", "الفضة"), Pair("BZ=F", "البرنت"))
         for (p in names) {
-            try {
-                val cs = Net.candlesFor(p.first, "1d", "1mo")
-                if (cs.size >= 6) {
-                    val last = cs[cs.size - 1].c
-                    val base = cs[cs.size - 6].c
-                    if (base > 0) {
-                        val pct = (last - base) / base * 100.0
-                        sb.append(p.second).append(" ").append(fmt(last))
-                        sb.append(" (").append(String.format(java.util.Locale.US, "%.1f", pct)).append("%)\n")
-                    }
-                }
-            } catch (e: Exception) {
-                sb.append(p.second).append(" غير متاح\n")
+            val pct = changePct(p.first)
+            if (pct.isNaN()) sb.append(p.second).append(" غير متاح\n")
+            else {
+                sb.append(p.second).append(" ").append(String.format(java.util.Locale.US, "%.1f", pct)).append("%\n")
             }
         }
         return sb.toString()
+    }
+
+    /** Everything that is true for the whole market right now, computed once. */
+    private class Gate(val thin: Boolean, val newsTitle: String?, val newsAt: Long,
+                       val dxy: Double, val yield10: Double, val silver: Double)
+
+    private fun gate(now: Long): Gate {
+        var title: String? = null
+        var at = 0L
+        try {
+            val b = News.blackout(News.load(), now)
+            if (b != null) {
+                title = b.title
+                at = b.at
+            }
+        } catch (e: Exception) {
+            title = null
+        }
+        return Gate(thinSession(now), title, at, changePct("DX-Y.NYB"), changePct("^TNX"), changePct("SI=F"))
     }
 
     fun diag(c5: List<C>, c15: List<C>, c1h: List<C>): String {
@@ -393,6 +423,8 @@ object Ext {
 
     fun strategies(tfs: List<Pair<String, List<C>>>, spot: Double?, minScore: Int): List<Sig.Cand> {
         val out = ArrayList<Sig.Cand>()
+        val now = System.currentTimeMillis()
+        val g = gate(now)
         var htfBias = "range"
         for (p in tfs) {
             if (p.first == "1h" && p.second.size > 60) htfBias = Sig.view("1h", p.second).bias
@@ -413,7 +445,7 @@ object Ext {
             val e20 = Ind.last(Ind.ema(c, 20))
             val hist = Ind.macdHist(c)
             val adxv = Ind.adx(h, l, c, 14)
-            val age = (System.currentTimeMillis() - cs[n - 1].t) / 60000.0
+            val age = (now - cs[n - 1].t) / 60000.0
 
             var hi = h[n - 60]
             var lo = l[n - 60]
@@ -425,6 +457,9 @@ object Ext {
             }
             val mid = (hi + lo) / 2.0
             val premium = price > mid
+            val pats = patterns(cs, a)
+            val bullPattern = pats.any { it.contains("قاع مزدوج") || it.contains("رأس وكتفين") || it.contains("مثلث صاعد") }
+            val bearPattern = pats.any { it.contains("قمة مزدوجة") || it.contains("مثلث هابط") }
 
             val ideas = ArrayList<Triple<String, String, String>>()
 
@@ -494,11 +529,37 @@ object Ext {
                 sc = sc + if (strat.contains("اختراق")) 12 else if (strat.contains("اختلاس")) 10 else 8
                 sc = sc + if (tf == "5m") 8 else if (tf == "15m") 10 else 12
                 sc = sc + if (age < 20) 5 else 1
-                if (sc > 100) sc = 100
 
                 val bl = ArrayList<String>()
+
+                if ((isBuy && bullPattern) || (!isBuy && bearPattern)) {
+                    sc = sc + 8
+                }
+                if (!g.dxy.isNaN()) {
+                    if (isBuy && g.dxy > 0.4) { sc = sc - 12; bl.add("الدولار صاعد ضد الشراء") }
+                    if (!isBuy && g.dxy < -0.4) { sc = sc - 12; bl.add("الدولار هابط ضد البيع") }
+                    if (isBuy && g.dxy < -0.4) sc = sc + 5
+                    if (!isBuy && g.dxy > 0.4) sc = sc + 5
+                }
+                if (!g.yield10.isNaN()) {
+                    if (isBuy && g.yield10 > 0.4) { sc = sc - 8; bl.add("العائد صاعد ضد الشراء") }
+                    if (!isBuy && g.yield10 < -0.4) { sc = sc - 8; bl.add("العائد هابط ضد البيع") }
+                }
+                if (!g.silver.isNaN()) {
+                    if (isBuy && g.silver > 0.5) sc = sc + 5
+                    if (!isBuy && g.silver < -0.5) sc = sc + 5
+                }
+                if (g.thin) {
+                    sc = sc - 8
+                    bl.add("سيولة آسيا ضعيفة")
+                }
+                if (g.newsTitle != null) bl.add("قرب خبر قوي: " + g.newsTitle)
+
+                if (sc > 100) sc = 100
+                if (sc < 0) sc = 0
                 if (sc < minScore) bl.add("الجودة " + sc + " أقل من " + minScore)
                 if (age > 30) bl.add("بيانات متأخرة")
+
                 out.add(Sig.Cand(tf, d, price, stop, tp1, tp2, tp3, rr, sc, bl.isEmpty(), bl,
                     strat, idea.third, strat,
                     eta(abs(tp1 - price), a, tfMinutes(tf)),
@@ -506,6 +567,17 @@ object Ext {
                     eta(abs(tp3 - price), a, tfMinutes(tf))))
             }
         }
-        return out
+
+        val best = ArrayList<Sig.Cand>()
+        val seen = HashSet<String>()
+        out.sortByDescending { it.score }
+        for (cand in out) {
+            val key = cand.tf + "|" + cand.dir
+            if (!seen.contains(key)) {
+                seen.add(key)
+                best.add(cand)
+            }
+        }
+        return best
     }
 }
