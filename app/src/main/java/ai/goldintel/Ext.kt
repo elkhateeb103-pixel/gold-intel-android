@@ -135,7 +135,6 @@ object Ext {
         return out
     }
 
-    /** Swing pivots, (index, price, isHigh). */
     private fun piv(cs: List<C>, left: Int = 3): List<Triple<Int, Double, Boolean>> {
         val out = ArrayList<Triple<Int, Double, Boolean>>()
         val n = cs.size
@@ -159,9 +158,6 @@ object Ext {
         return out
     }
 
-    /** Patterns from geometry only: equal-ish highs/lows, head and shoulders,
-     *  and converging triangles. A pattern is only reported when its neckline or
-     *  boundary has actually been broken by a close. */
     fun patterns(cs: List<C>, atr: Double): List<String> {
         val out = ArrayList<String>()
         if (cs.size < 60 || atr.isNaN() || atr <= 0) return out
@@ -231,6 +227,64 @@ object Ext {
         return out
     }
 
+    private fun sessions(now: Long): String {
+        val min = ((now / 60000L) % 1440L).toInt()
+        val london = min in 420..960
+        val ny = min in 750..1260
+        val sb = StringBuilder()
+        sb.append("الأسواق (UTC): ")
+        sb.append("لندن ").append(if (london) "مفتوحة" else "مقفولة")
+        sb.append(" · نيويورك ").append(if (ny) "مفتوحة" else "مقفولة")
+        if (london && ny) sb.append(" · تداخل (أعلى سيولة)")
+        else if (!london && !ny) sb.append(" · آسيا (سيولة أضعف)")
+        return sb.toString()
+    }
+
+    private fun strength(adx: Double, e20: Double, e50: Double, atr: Double): Int {
+        if (adx.isNaN() || e20.isNaN() || e50.isNaN() || atr.isNaN() || atr <= 0) return -1
+        val adxPart = min(adx / 45.0, 1.0) * 60.0
+        val sepPart = min(abs(e20 - e50) / atr, 2.0) / 2.0 * 40.0
+        return (adxPart + sepPart).toInt().coerceIn(0, 100)
+    }
+
+    private fun freshCross(c: DoubleArray): String {
+        if (c.size < 60) return ""
+        val e20 = Ind.ema(c, 20)
+        val e50 = Ind.ema(c, 50)
+        val n = c.size
+        var i = max(1, n - 4)
+        while (i < n) {
+            val prevDiff = e20[i - 1] - e50[i - 1]
+            val diff = e20[i] - e50[i]
+            if (prevDiff <= 0 && diff > 0) return "تقاطع EMA صاعد جديد (آخر 3 شموع)"
+            if (prevDiff >= 0 && diff < 0) return "تقاطع EMA هابط جديد (آخر 3 شموع)"
+            i = i + 1
+        }
+        return "مفيش تقاطع EMA جديد"
+    }
+
+    private fun crossAsset(): String {
+        val sb = StringBuilder()
+        val names = listOf(Pair("SI=F", "الفضة"), Pair("BZ=F", "البرنت"))
+        for (p in names) {
+            try {
+                val cs = Net.candlesFor(p.first, "1d", "1mo")
+                if (cs.size >= 6) {
+                    val last = cs[cs.size - 1].c
+                    val base = cs[cs.size - 6].c
+                    if (base > 0) {
+                        val pct = (last - base) / base * 100.0
+                        sb.append(p.second).append(" ").append(fmt(last))
+                        sb.append(" (").append(String.format(java.util.Locale.US, "%.1f", pct)).append("%)\n")
+                    }
+                }
+            } catch (e: Exception) {
+                sb.append(p.second).append(" غير متاح\n")
+            }
+        }
+        return sb.toString()
+    }
+
     fun diag(c5: List<C>, c15: List<C>, c1h: List<C>): String {
         val sb = StringBuilder()
         val names = ArrayList<String>()
@@ -245,7 +299,7 @@ object Ext {
         while (k < 3) {
             val cs = sets[k]
             if (cs.size < 60) {
-                sb.append(names[java.lang.Math.min(k, names.size - 1)]).append(": بيانات غير كافية\n")
+                sb.append(names[k]).append(": بيانات غير كافية\n")
                 k = k + 1
                 continue
             }
@@ -270,6 +324,7 @@ object Ext {
             sb.append("\n")
             k = k + 1
         }
+
         val n5 = c5.size
         if (n5 > 60) {
             val h5 = DoubleArray(n5) { c5[it].h }
@@ -302,6 +357,15 @@ object Ext {
                 sb.append("• ").append(pats[q]).append("\n")
                 q = q + 1
             }
+
+            sb.append(sessions(System.currentTimeMillis())).append("\n")
+            val adx5 = Ind.adx(h5, l5, c5a, 14)
+            val e20 = Ind.last(Ind.ema(c5a, 20))
+            val e50 = Ind.last(Ind.ema(c5a, 50))
+            val st = strength(adx5, e20, e50, a5)
+            sb.append("قوة الاتجاه: ").append(if (st < 0) "—" else st.toString() + "/100")
+            sb.append(" · ").append(freshCross(c5a)).append("\n")
+            sb.append(crossAsset())
         }
         return sb.toString()
     }
