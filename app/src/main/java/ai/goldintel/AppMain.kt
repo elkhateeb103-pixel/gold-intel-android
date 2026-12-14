@@ -173,7 +173,7 @@ object Sig {
                     val tp1: Double, val tp2: Double, val tp3: Double, val rr: Double,
                     val score: Int, val ok: Boolean, val blockers: List<String>,
                     val structure: String, val pd: String, val bos: String,
-                    val eta1: String = "", val eta2: String = "")
+                    val eta1: String = "", val eta2: String = "", val eta3: String = "")
 
     fun view(tf: String, cs: List<C>): V {
         val n = cs.size
@@ -299,6 +299,7 @@ object Sig {
 
                 val tp1 = Tune.tp1(price, isBuy)
                 val tp2 = Tune.tp2(price, isBuy)
+                val tp3 = Tune.tp3(price, isBuy)
                 val rr = abs(tp1 - price) / risk
 
                 var sc = 0
@@ -316,19 +317,19 @@ object Sig {
                 sc = sc + if (!adxv.isNaN() && adxv >= 22) 12 else 5
                 val pdOk = (isBuy && pd == "discount") || (!isBuy && pd == "premium")
                 sc = sc + if (pdOk) 10 else 2
-                sc = sc + if (rr >= 2.0) 10 else if (rr >= 1.5) 6 else 1
+                sc = sc + if (rr >= 1.5) 10 else if (rr >= 1.0) 6 else 1
                 sc = sc + if (age < 20) 5 else 1
                 if (sc > 100) sc = 100
 
                 val bl = ArrayList<String>()
-                if (!pdOk) bl.add(if (isBuy) "شراء في premium" else "بيع في discount")
                 if (sc < minScore) bl.add("الجودة " + sc + " أقل من " + minScore)
                 if (age > 30) bl.add("بيانات متأخرة")
 
-                out.add(Cand(tf, d, price, stop, tp1, tp2, tp2, rr, sc,
+                out.add(Cand(tf, d, price, stop, tp1, tp2, tp3, rr, sc,
                     bl.isEmpty(), bl, structure, pd, bos,
                     Ext.eta(abs(tp1 - price), a, Ext.tfMinutes(tf)),
-                    Ext.eta(abs(tp2 - price), a, Ext.tfMinutes(tf))))
+                    Ext.eta(abs(tp2 - price), a, Ext.tfMinutes(tf)),
+                    Ext.eta(abs(tp3 - price), a, Ext.tfMinutes(tf))))
             }
         }
         out.sortByDescending { it.score }
@@ -430,9 +431,9 @@ class MainActivity : Activity() {
         ui.postDelayed(object : Runnable {
             override fun run() {
                 refresh()
-                ui.postDelayed(this, 30000)
+                ui.postDelayed(this, 20000)
             }
-        }, 30000)
+        }, 20000)
     }
 
     private fun askNotifications() {
@@ -473,8 +474,8 @@ class MainActivity : Activity() {
         root.setBackgroundColor(bg)
         root.setPadding(dp(12), dp(24), dp(12), dp(24))
 
-        root.addView(lbl("Gold Intelligence AI 2.0", 20f, tx))
-        root.addView(lbl("XAUUSD - حساب سنت - هدفين " + Tune.TP1_LABEL + " و" + Tune.TP2_LABEL, 12f, mu))
+        root.addView(lbl("Gold Intelligence AI 2.1", 20f, tx))
+        root.addView(lbl("XAUUSD - حساب سنت - أهداف " + Tune.TP1_LABEL + " / " + Tune.TP2_LABEL + " / " + Tune.TP3_LABEL, 12f, mu))
         status = lbl("بيتم التحميل", 11f, mu)
         root.addView(status)
 
@@ -647,6 +648,7 @@ class MainActivity : Activity() {
                 fmt(abs(ok.entry - ok.stop)) + " نقطة)\n" +
                 "TP1 " + fmt(ok.tp1) + " (" + Tune.TP1_LABEL + ") في " + ok.eta1 + "\n" +
                 "TP2 " + fmt(ok.tp2) + " (" + Tune.TP2_LABEL + ") في " + ok.eta2 + "\n" +
+                "TP3 " + fmt(ok.tp3) + " (" + Tune.TP3_LABEL + ") في " + ok.eta3 + "\n" +
                 "عائد/مخاطرة " + fmt(ok.rr) + " - الجودة " + ok.score + "/100"
             stopE.setText(fmt(abs(ok.entry - ok.stop)))
             calcRun()
@@ -659,7 +661,7 @@ class MainActivity : Activity() {
 
         val sb = StringBuilder()
         var i = 0
-        while (i < list.size && i < 8) {
+        while (i < list.size && i < 10) {
             val cd = list[i]
             sb.append(i + 1).append(". ")
             sb.append(if (cd.dir == "buy") "شراء " else "بيع ").append(cd.tf)
@@ -668,6 +670,7 @@ class MainActivity : Activity() {
             sb.append("\n   دخول ").append(fmt(cd.entry)).append(" / وقف ").append(fmt(cd.stop))
             sb.append("\n   TP1 ").append(fmt(cd.tp1)).append(" في ").append(cd.eta1)
             sb.append(" | TP2 ").append(fmt(cd.tp2)).append(" في ").append(cd.eta2)
+            sb.append(" | TP3 ").append(fmt(cd.tp3)).append(" في ").append(cd.eta3)
             sb.append("\n   ")
             if (cd.ok) sb.append("مقبولة") else sb.append("مرفوضة: ").append(cd.blockers.joinToString(" - "))
             sb.append("\n")
