@@ -13,7 +13,7 @@ import android.os.Handler
 import android.os.Looper
 import android.text.InputType
 import android.view.View
-import android.widget.Button
+import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -340,9 +340,9 @@ object Sig {
 class ChartView(ctx: Activity) : View(ctx) {
 
     private var data: List<C> = ArrayList()
-    private val up = Paint().apply { color = Color.parseColor("#16c784"); isAntiAlias = true }
-    private val dn = Paint().apply { color = Color.parseColor("#ea3943"); isAntiAlias = true }
-    private val grid = Paint().apply { color = Color.parseColor("#1f262d"); strokeWidth = 1f }
+    private val up = Paint().apply { color = Th.UP; isAntiAlias = true }
+    private val dn = Paint().apply { color = Th.DN; isAntiAlias = true }
+    private val grid = Paint().apply { color = 0xFF1A222B.toInt(); strokeWidth = 1f }
 
     fun setData(c: List<C>) {
         data = if (c.size > 120) c.subList(c.size - 120, c.size) else c
@@ -393,14 +393,6 @@ class ChartView(ctx: Activity) : View(ctx) {
 
 class MainActivity : Activity() {
 
-    private val bg = Color.parseColor("#0b0e11")
-    private val pn = Color.parseColor("#12161b")
-    private val tx = Color.parseColor("#e8edf2")
-    private val mu = Color.parseColor("#8b97a3")
-    private val gr = Color.parseColor("#16c784")
-    private val rd = Color.parseColor("#ea3943")
-    private val am = Color.parseColor("#f0b90b")
-
     private lateinit var status: TextView
     private lateinit var priceT: TextView
     private lateinit var topT: TextView
@@ -416,9 +408,9 @@ class MainActivity : Activity() {
     private lateinit var pctE: EditText
     private lateinit var stopE: EditText
     private lateinit var chart: ChartView
-    private lateinit var btn: Button
-    private lateinit var bgBtn: Button
-    private lateinit var testBtn: Button
+    private lateinit var btn: android.widget.Button
+    private lateinit var bgBtn: android.widget.Button
+    private lateinit var testBtn: android.widget.Button
 
     private val ui = Handler(Looper.getMainLooper())
 
@@ -445,58 +437,141 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
-
-    private fun lbl(t: String, sz: Float, cl: Int): TextView {
-        val v = TextView(this)
-        v.text = t
-        v.textSize = sz
-        v.setTextColor(cl)
-        v.setPadding(0, dp(4), 0, dp(4))
-        return v
-    }
-
-    private fun box(title: String): LinearLayout {
-        val b = LinearLayout(this)
-        b.orientation = LinearLayout.VERTICAL
-        b.setBackgroundColor(pn)
-        b.setPadding(dp(14), dp(12), dp(14), dp(12))
-        b.addView(lbl(title, 11f, mu))
+    private fun field(hint: String, value: String): EditText {
+        val e = EditText(this)
+        e.hint = hint
+        e.setText(value)
+        e.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+        e.setTextColor(Th.TX)
+        e.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13f)
+        e.setBackgroundColor(0xFF0B1016.toInt())
+        e.setPadding(Th.dp(this, 12), Th.dp(this, 8), Th.dp(this, 12), Th.dp(this, 8))
         val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT)
-        lp.topMargin = dp(10)
-        b.layoutParams = lp
-        return b
+        lp.topMargin = Th.dp(this, 8)
+        e.layoutParams = lp
+        return e
     }
 
     private fun build(): View {
         val root = LinearLayout(this)
         root.orientation = LinearLayout.VERTICAL
-        root.setBackgroundColor(bg)
-        root.setPadding(dp(12), dp(24), dp(12), dp(24))
+        root.setBackgroundColor(Th.BG)
+        root.setPadding(Th.dp(this, 14), Th.dp(this, 28), Th.dp(this, 14), Th.dp(this, 28))
 
-        root.addView(lbl("Gold Intelligence AI 2.4", 20f, tx))
-        root.addView(lbl("XAUUSD - حساب سنت - أهداف " + Tune.TP1_LABEL + " / " + Tune.TP2_LABEL + " / " + Tune.TP3_LABEL, 12f, mu))
-        status = lbl("بيتم التحميل", 11f, mu)
+        val brand = LinearLayout(this)
+        brand.orientation = LinearLayout.HORIZONTAL
+        brand.gravity = android.view.Gravity.CENTER_VERTICAL
+        val mark = View(this)
+        mark.setBackground(Th.round(Th.ACC, 0, 8, this))
+        brand.addView(mark, LinearLayout.LayoutParams(Th.dp(this, 28), Th.dp(this, 28)))
+        val name = Th.text(this, "  Gold Intelligence", 19f, Th.TX, true)
+        brand.addView(name)
+        root.addView(brand)
+
+        val sub = Th.text(this, "XAUUSD · حساب سنت · أهداف " + Tune.TP1_LABEL + " / " +
+            Tune.TP2_LABEL + " / " + Tune.TP3_LABEL, 11.5f, Th.MU)
+        sub.setPadding(0, Th.dp(this, 6), 0, 0)
+        root.addView(sub)
+
+        status = Th.text(this, "بيتم التحميل…", 10.5f, Th.MU)
+        status.setPadding(0, Th.dp(this, 6), 0, 0)
         root.addView(status)
 
-        testBtn = Button(this)
-        testBtn.text = "اختبار الاتصال"
+        val pc = Th.card(this, "السعر اللحظي")
+        val pcc = Th.content(pc)
+        priceT = Th.text(this, "—", 34f, Th.TX, true)
+        priceT.setPadding(0, Th.dp(this, 6), 0, 0)
+        pcc.addView(priceT)
+        chart = ChartView(this)
+        val clp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Th.dp(this, 168))
+        clp.topMargin = Th.dp(this, 10)
+        pcc.addView(chart, clp)
+        root.addView(pc)
+
+        val tc0 = Th.card(this, "أفضل توصية")
+        val tcc = Th.content(tc0)
+        topT = Th.text(this, "…", 21f, Th.ACC, true)
+        topT.setPadding(0, Th.dp(this, 6), 0, 0)
+        tcc.addView(topT)
+        topSub = Th.text(this, "—", 12.5f, Th.TX)
+        topSub.setPadding(0, Th.dp(this, 8), 0, 0)
+        tcc.addView(topSub)
+        root.addView(tc0)
+
+        val nc = Th.card(this, "الأخبار المؤثرة - توقيت القاهرة")
+        val ncc = Th.content(nc)
+        newsT = Th.text(this, "—", 11.5f, Th.TX)
+        newsT.setPadding(0, Th.dp(this, 8), 0, 0)
+        ncc.addView(newsT)
+        root.addView(nc)
+
+        val cc = Th.card(this, "سياق السوق - الدولار والعائد")
+        val ccc = Th.content(cc)
+        ctxT = Th.text(this, "—", 11.5f, Th.TX)
+        ctxT.setPadding(0, Th.dp(this, 8), 0, 0)
+        ccc.addView(ctxT)
+        root.addView(cc)
+
+        val lc = Th.card(this, "التوصيات مرتبة")
+        val lcc = Th.content(lc)
+        listT = Th.text(this, "—", 12f, Th.TX)
+        listT.setPadding(0, Th.dp(this, 8), 0, 0)
+        lcc.addView(listT)
+        root.addView(lc)
+
+        val bc = Th.card(this, "السجل التاريخي للقاعدة - مش وعد")
+        val bcc = Th.content(bc)
+        btT = Th.text(this, "—", 11.5f, Th.TX)
+        btT.setPadding(0, Th.dp(this, 8), 0, 0)
+        bcc.addView(btT)
+        root.addView(bc)
+
+        val fc = Th.card(this, "المؤشرات والنماذج - قارنها بـ MT5")
+        val fcc = Th.content(fc)
+        tfT = Th.text(this, "—", 11.5f, Th.TX)
+        tfT.setPadding(0, Th.dp(this, 8), 0, 0)
+        fcc.addView(tfT)
+        root.addView(fc)
+
+        val dg = Th.card(this, "الموانع")
+        val dgc = Th.content(dg)
+        diagT = Th.text(this, "—", 11f, Th.MU)
+        diagT.setPadding(0, Th.dp(this, 8), 0, 0)
+        dgc.addView(diagT)
+        root.addView(dg)
+
+        val rc = Th.card(this, "حاسبة المخاطرة USC")
+        val rcc = Th.content(rc)
+        balE = field("الرصيد مثال 50000", "")
+        rcc.addView(balE)
+        pctE = field("نسبة المخاطرة %", "2")
+        rcc.addView(pctE)
+        stopE = field("الوقف بالنقاط", "3")
+        rcc.addView(stopE)
+        val calc = Th.action(this, "احسب اللوت", true)
+        calc.setOnClickListener { calcRun() }
+        rcc.addView(calc)
+        riskT = Th.text(this, "1 لوت سنت = 1 أونصة - بدون عمولة", 11f, Th.MU)
+        riskT.setPadding(0, Th.dp(this, 8), 0, 0)
+        rcc.addView(riskT)
+        root.addView(rc)
+
+        testBtn = Th.action(this, "اختبار الاتصال")
         testBtn.setOnClickListener {
             testBtn.text = "بيختبر…"
             Thread {
                 val r = Net.test()
                 ui.post {
                     status.text = r
-                    status.setTextColor(am)
+                    status.setTextColor(Th.ACC)
                     testBtn.text = "اختبار الاتصال"
                 }
             }.start()
         }
         root.addView(testBtn)
 
-        bgBtn = Button(this)
-        bgBtn.text = "شغّل الإشعارات في الخلفية"
+        bgBtn = Th.action(this, "شغّل المراقبة في الخلفية")
         bgBtn.setOnClickListener {
             try {
                 startService(Intent(this, ScanService::class.java))
@@ -507,90 +582,23 @@ class MainActivity : Activity() {
         }
         root.addView(bgBtn)
 
-        val pc = box("السعر")
-        priceT = lbl("—", 30f, tx)
-        pc.addView(priceT)
-        chart = ChartView(this)
-        pc.addView(chart, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(170)))
-        root.addView(pc)
-
-        val tc0 = box("أفضل توصية")
-        topT = lbl("…", 22f, am)
-        tc0.addView(topT)
-        topSub = lbl("—", 13f, tx)
-        tc0.addView(topSub)
-        root.addView(tc0)
-
-        val nc = box("الأخبار المؤثرة - بتوقيت القاهرة")
-        newsT = lbl("—", 12f, tx)
-        nc.addView(newsT)
-        root.addView(nc)
-
-        val cc = box("سياق السوق - الدولار والعائد")
-        ctxT = lbl("—", 12f, tx)
-        cc.addView(ctxT)
-        root.addView(cc)
-
-        val lc = box("التوصيات مرتبة تنازليا")
-        listT = lbl("—", 12.5f, tx)
-        lc.addView(listT)
-        root.addView(lc)
-
-        val bc = box("السجل التاريخي للقاعدة - مش وعد")
-        btT = lbl("—", 12f, tx)
-        bc.addView(btT)
-        root.addView(bc)
-
-        val fc = box("المؤشرات والنماذج - قارنها بـ MT5")
-        tfT = lbl("—", 12f, tx)
-        fc.addView(tfT)
-        root.addView(fc)
-
-        val dg = box("الموانع")
-        diagT = lbl("—", 11.5f, mu)
-        dg.addView(diagT)
-        root.addView(dg)
-
-        val rc = box("حاسبة المخاطرة USC")
-        balE = EditText(this)
-        balE.hint = "الرصيد مثال 50000"
-        balE.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
-        balE.setTextColor(tx)
-        rc.addView(balE)
-        pctE = EditText(this)
-        pctE.setText("2")
-        pctE.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
-        pctE.setTextColor(tx)
-        rc.addView(pctE)
-        stopE = EditText(this)
-        stopE.setText("3")
-        stopE.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
-        stopE.setTextColor(tx)
-        rc.addView(stopE)
-        val calc = Button(this)
-        calc.text = "احسب اللوت"
-        calc.setOnClickListener { calcRun() }
-        rc.addView(calc)
-        riskT = lbl("1 لوت سنت = 1 أونصة - بدون عمولة", 12f, mu)
-        rc.addView(riskT)
-        root.addView(rc)
-
-        btn = Button(this)
-        btn.text = "تحديث"
+        btn = Th.action(this, "تحديث الآن", true)
         btn.setOnClickListener { refresh() }
         root.addView(btn)
 
-        root.addView(lbl("لا ينفّذ صفقات - الجودة مش نسبة نجاح - الشموع GC=F", 10.5f, mu))
+        val foot = Th.text(this, "لا ينفّذ صفقات · الجودة مش نسبة نجاح · شموع GC=F", 10f, Th.MU)
+        foot.setPadding(0, Th.dp(this, 14), 0, 0)
+        root.addView(foot)
 
         val sv = ScrollView(this)
-        sv.setBackgroundColor(bg)
-        sv.addView(root)
+        sv.setBackgroundColor(Th.BG)
+        sv.addView(root, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         return sv
     }
 
     private fun refresh() {
         btn.isEnabled = false
-        btn.text = "بيحدّث"
+        btn.text = "بيحدّث…"
         Thread {
             try {
                 val c5 = Net.candles("5m", "5d")
@@ -611,9 +619,9 @@ class MainActivity : Activity() {
                 val m = e.message ?: "خطأ"
                 ui.post {
                     status.text = "فشل الجلب: " + m + " - اضغط اختبار الاتصال"
-                    status.setTextColor(am)
+                    status.setTextColor(Th.ACC)
                     btn.isEnabled = true
-                    btn.text = "تحديث"
+                    btn.text = "تحديث الآن"
                 }
             }
         }.start()
@@ -626,9 +634,11 @@ class MainActivity : Activity() {
         priceT.text = fmt(px)
         val nowMs = System.currentTimeMillis()
         val ageSec = (nowMs - c5[c5.size - 1].t) / 1000
-        status.text = "آخر تحديث " + f.format(Date(nowMs)) +
-            " - عمر آخر شمعة " + ageSec + " ثانية - " + c5.size + " شمعة 5m"
-        status.setTextColor(mu)
+        val fresh = ageSec < 90
+        priceT.setTextColor(if (!fresh) Th.MU else if (c5[c5.size - 1].c >= c5[c5.size - 1].o) Th.UP else Th.DN)
+        status.text = "آخر تحديث " + f.format(Date(nowMs)) + " · عمر آخر شمعة " + ageSec +
+            " ثانية · " + c5.size + " شمعة 5m"
+        status.setTextColor(Th.MU)
 
         ctxT.text = Ctx.text(ctx)
         btT.text = Bt.report(bt)
@@ -647,25 +657,25 @@ class MainActivity : Activity() {
 
         if (blockedByNews != null) {
             topT.text = "لا تداول"
-            topT.setTextColor(am)
+            topT.setTextColor(Th.ACC)
             topSub.text = "نافذة خبر قوي: " + blockedByNews.title + " - " + News.whenText(blockedByNews.at) +
-                "\nالمنع تلقائي قبل/بعد الخبر بـ 45 دقيقة"
+                "\nالمنع تلقائي قبل/بعد الخبر بـ45 دقيقة"
         } else if (ok != null) {
-            topT.text = (if (ok.dir == "buy") "شراء " else "بيع ") + ok.tf + " - " + ok.structure
-            topT.setTextColor(if (ok.dir == "buy") gr else rd)
-            topSub.text = "دخول " + fmt(ok.entry) + " - وقف " + fmt(ok.stop) + " (" +
+            topT.text = (if (ok.dir == "buy") "شراء " else "بيع ") + ok.tf + " · " + ok.structure
+            topT.setTextColor(if (ok.dir == "buy") Th.UP else Th.DN)
+            topSub.text = "دخول " + fmt(ok.entry) + " · وقف " + fmt(ok.stop) + " (" +
                 fmt(abs(ok.entry - ok.stop)) + " نقطة)\n" +
                 "TP1 " + fmt(ok.tp1) + " (" + Tune.TP1_LABEL + ") في " + ok.eta1 + "\n" +
                 "TP2 " + fmt(ok.tp2) + " (" + Tune.TP2_LABEL + ") في " + ok.eta2 + "\n" +
                 "TP3 " + fmt(ok.tp3) + " (" + Tune.TP3_LABEL + ") في " + ok.eta3 + "\n" +
-                "عائد/مخاطرة " + fmt(ok.rr) + " - الجودة " + ok.score + "/100"
+                "عائد/مخاطرة " + fmt(ok.rr) + " · الجودة " + ok.score + "/100"
             stopE.setText(fmt(abs(ok.entry - ok.stop)))
             calcRun()
         } else {
             topT.text = "لا تداول"
-            topT.setTextColor(am)
+            topT.setTextColor(Th.ACC)
             topSub.text = if (list.isEmpty()) "مفيش مرشحين" else
-                "أقوى مرشح " + list[0].score + "/100 ومرفوض: " + list[0].blockers.joinToString(" - ")
+                "أقوى مرشح " + list[0].score + "/100 ومرفوض: " + list[0].blockers.joinToString(" · ")
         }
 
         val sb = StringBuilder()
@@ -674,16 +684,16 @@ class MainActivity : Activity() {
             val cd = list[i]
             sb.append(i + 1).append(". ")
             sb.append(if (cd.dir == "buy") "شراء " else "بيع ").append(cd.tf)
-            sb.append(" - ").append(cd.structure)
-            sb.append(" - جودة ").append(cd.score)
-            sb.append("\n   دخول ").append(fmt(cd.entry)).append(" / وقف ").append(fmt(cd.stop))
+            sb.append(" · ").append(cd.structure)
+            sb.append(" · ").append(cd.score).append("/100")
+            sb.append("\n   دخول ").append(fmt(cd.entry)).append(" · وقف ").append(fmt(cd.stop))
             sb.append("\n   TP1 ").append(fmt(cd.tp1)).append(" في ").append(cd.eta1)
             sb.append(" | TP2 ").append(fmt(cd.tp2)).append(" في ").append(cd.eta2)
             sb.append(" | TP3 ").append(fmt(cd.tp3)).append(" في ").append(cd.eta3)
             sb.append("\n   ")
             if (cd.ok && blockedByNews == null) sb.append("مقبولة")
             else if (blockedByNews != null) sb.append("موقوفة بسبب خبر قوي")
-            else sb.append("مرفوضة: ").append(cd.blockers.joinToString(" - "))
+            else sb.append("مرفوضة: ").append(cd.blockers.joinToString(" · "))
             sb.append("\n")
             i = i + 1
         }
@@ -696,7 +706,7 @@ class MainActivity : Activity() {
             while (j < list.size && j < 4) {
                 val c = list[j]
                 blk.append(if (c.dir == "buy") "شراء " else "بيع ").append(c.tf).append(": ")
-                blk.append(c.blockers.joinToString(" - ")).append("\n")
+                blk.append(c.blockers.joinToString(" · ")).append("\n")
                 j = j + 1
             }
         }
@@ -704,7 +714,7 @@ class MainActivity : Activity() {
         if (blockedByNews == null) Notifier.maybe(this, list)
         chart.setData(c5)
         btn.isEnabled = true
-        btn.text = "تحديث"
+        btn.text = "تحديث الآن"
     }
 
     private fun calcRun() {
@@ -713,17 +723,17 @@ class MainActivity : Activity() {
         val stop = stopE.text.toString().toDoubleOrNull()
         if (bal == null || pct == null || stop == null) {
             riskT.text = "اكتب الرصيد والنسبة والوقف"
-            riskT.setTextColor(mu)
+            riskT.setTextColor(Th.MU)
             return
         }
         val r = Risk.size(bal, pct, stop)
         if (r.ok) {
-            riskT.setTextColor(gr)
-            riskT.text = "الرصيد " + fmt(r.equity) + "$ - المخاطرة " + fmt(r.risk) + "$\n" +
-                "اللوت " + fmt(r.lots) + " - خسارة/لوت " + fmt(r.lossPerLot) + "$\n" +
+            riskT.setTextColor(Th.UP)
+            riskT.text = "الرصيد " + fmt(r.equity) + "$ · المخاطرة " + fmt(r.risk) + "$\n" +
+                "اللوت " + fmt(r.lots) + " · خسارة/لوت " + fmt(r.lossPerLot) + "$\n" +
                 "الخسارة عند الوقف " + fmt(r.lots * r.lossPerLot) + "$"
         } else {
-            riskT.setTextColor(am)
+            riskT.setTextColor(Th.ACC)
             riskT.text = r.msg
         }
     }
