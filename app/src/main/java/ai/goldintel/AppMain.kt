@@ -150,7 +150,7 @@ object Risk {
         }
         val eq = balanceUsc / CENT
         val risk = eq * pct / 100.0
-        val lpl = (stopD + 0.05) * OZ_PER_LOT
+        val lpl = (stopD + Tune.SLIP_USD) * OZ_PER_LOT
         val raw = risk / lpl
         val lots = floor(raw / 0.01) * 0.01
         if (lots < MIN_LOT) {
@@ -289,38 +289,39 @@ object Sig {
             val adxv = Ind.adx(h, l, c, 14)
 
             for (d in listOf("buy", "sell")) {
+                val isBuy = d == "buy"
                 val buf = 0.25 * a
-                var stop = if (d == "buy") price - 1.2 * a else price + 1.2 * a
-                if (d == "buy" && lo.isNotEmpty()) stop = min(l[lo[lo.size - 1]] - buf, price - 1.2 * a)
-                if (d == "sell" && hi.isNotEmpty()) stop = max(h[hi[hi.size - 1]] + buf, price + 1.2 * a)
+                var stop = if (isBuy) price - Tune.STOP_ATR * a else price + Tune.STOP_ATR * a
+                if (isBuy && lo.isNotEmpty()) stop = min(l[lo[lo.size - 1]] - buf, price - Tune.STOP_ATR * a)
+                if (!isBuy && hi.isNotEmpty()) stop = max(h[hi[hi.size - 1]] + buf, price + Tune.STOP_ATR * a)
                 val risk = abs(price - stop)
                 if (risk <= 1e-9) continue
 
-                val tp1 = if (d == "buy") price * 1.01 else price * 0.99
-                val tp2 = if (d == "buy") price * 1.02 else price * 0.98
+                val tp1 = Tune.tp1(price, isBuy)
+                val tp2 = Tune.tp2(price, isBuy)
                 val rr = abs(tp1 - price) / risk
 
                 var sc = 0
                 sc = sc + when {
-                    htf == "up" && d == "buy" -> 15
-                    htf == "down" && d == "sell" -> 15
+                    htf == "up" && isBuy -> 15
+                    htf == "down" && !isBuy -> 15
                     htf == "range" -> 5
                     else -> 0
                 }
-                val structOk = (d == "buy" && structure == "up") || (d == "sell" && structure == "down")
+                val structOk = (isBuy && structure == "up") || (!isBuy && structure == "down")
                 sc = sc + if (structOk) 20 else 6
-                val bosOk = (d == "buy" && bos == "up") || (d == "sell" && bos == "down")
+                val bosOk = (isBuy && bos == "up") || (!isBuy && bos == "down")
                 sc = sc + if (bosOk) 12 else 4
-                sc = sc + if ((d == "buy" && hist > 0) || (d == "sell" && hist < 0)) 15 else 4
+                sc = sc + if ((isBuy && hist > 0) || (!isBuy && hist < 0)) 15 else 4
                 sc = sc + if (!adxv.isNaN() && adxv >= 22) 12 else 5
-                val pdOk = (d == "buy" && pd == "discount") || (d == "sell" && pd == "premium")
+                val pdOk = (isBuy && pd == "discount") || (!isBuy && pd == "premium")
                 sc = sc + if (pdOk) 10 else 2
                 sc = sc + if (rr >= 2.0) 10 else if (rr >= 1.5) 6 else 1
                 sc = sc + if (age < 20) 5 else 1
                 if (sc > 100) sc = 100
 
                 val bl = ArrayList<String>()
-                if (!pdOk) bl.add(if (d == "buy") "شراء في premium" else "بيع في discount")
+                if (!pdOk) bl.add(if (isBuy) "شراء في premium" else "بيع في discount")
                 if (sc < minScore) bl.add("الجودة " + sc + " أقل من " + minScore)
                 if (age > 30) bl.add("بيانات متأخرة")
 
@@ -470,8 +471,8 @@ class MainActivity : Activity() {
         root.setBackgroundColor(bg)
         root.setPadding(dp(12), dp(24), dp(12), dp(24))
 
-        root.addView(lbl("Gold Intelligence AI 1.5", 20f, tx))
-        root.addView(lbl("XAUUSD - حساب سنت XAUUSDc - هدفين 1% و2%", 12f, mu))
+        root.addView(lbl("Gold Intelligence AI 1.6", 20f, tx))
+        root.addView(lbl("XAUUSD - حساب سنت - هدفين " + Tune.TP1_LABEL + " و" + Tune.TP2_LABEL, 12f, mu))
         status = lbl("بيتم التحميل", 11f, mu)
         root.addView(status)
 
@@ -579,8 +580,8 @@ class MainActivity : Activity() {
                 val sp = Net.spot()
                 val tfs = listOf(Pair("5m", c5), Pair("15m", c15), Pair("1h", c1h))
                 val all = ArrayList<Sig.Cand>()
-                all.addAll(Sig.scan(tfs, sp, 70))
-                all.addAll(Ext.strategies(tfs, sp, 70))
+                all.addAll(Sig.scan(tfs, sp, Tune.MIN_SCORE))
+                all.addAll(Ext.strategies(tfs, sp, Tune.MIN_SCORE))
                 all.sortByDescending { it.score }
                 val diag = Ext.diag(c5, c15, c1h)
                 ui.post { show(all, c5, sp, diag) }
@@ -617,8 +618,8 @@ class MainActivity : Activity() {
             topT.setTextColor(if (ok.dir == "buy") gr else rd)
             topSub.text = "دخول " + fmt(ok.entry) + " - وقف " + fmt(ok.stop) + " (" +
                 fmt(abs(ok.entry - ok.stop)) + " نقطة)\n" +
-                "TP1 " + fmt(ok.tp1) + " (1%) في " + ok.eta1 + "\n" +
-                "TP2 " + fmt(ok.tp2) + " (2%) في " + ok.eta2 + "\n" +
+                "TP1 " + fmt(ok.tp1) + " (" + Tune.TP1_LABEL + ") في " + ok.eta1 + "\n" +
+                "TP2 " + fmt(ok.tp2) + " (" + Tune.TP2_LABEL + ") في " + ok.eta2 + "\n" +
                 "عائد/مخاطرة " + fmt(ok.rr) + " - الجودة " + ok.score + "/100"
             stopE.setText(fmt(abs(ok.entry - ok.stop)))
             calcRun()
