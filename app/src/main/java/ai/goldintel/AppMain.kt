@@ -5,15 +5,16 @@ import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.Paint
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.text.InputType
+import android.util.TypedValue
+import android.view.Gravity
 import android.view.View
-import android.view.ViewGroup
+import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -408,9 +409,9 @@ class MainActivity : Activity() {
     private lateinit var pctE: EditText
     private lateinit var stopE: EditText
     private lateinit var chart: ChartView
-    private lateinit var btn: android.widget.Button
-    private lateinit var bgBtn: android.widget.Button
-    private lateinit var testBtn: android.widget.Button
+    private lateinit var btn: Button
+    private lateinit var bgBtn: Button
+    private lateinit var testBtn: Button
 
     private val ui = Handler(Looper.getMainLooper())
 
@@ -437,15 +438,18 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun sp(v: Float): Float = TypedValue.applyDimension(
+        TypedValue.COMPLEX_UNIT_SP, v, resources.displayMetrics)
+
     private fun field(hint: String, value: String): EditText {
         val e = EditText(this)
         e.hint = hint
         e.setText(value)
         e.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
         e.setTextColor(Th.TX)
-        e.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13f)
+        e.textSize = 13f
         e.setBackgroundColor(0xFF0B1016.toInt())
-        e.setPadding(Th.dp(this, 12), Th.dp(this, 8), Th.dp(this, 12), Th.dp(this, 8))
+        e.setPadding(Th.dp(this, 12), Th.dp(this, 9), Th.dp(this, 12), Th.dp(this, 9))
         val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT)
         lp.topMargin = Th.dp(this, 8)
@@ -453,108 +457,107 @@ class MainActivity : Activity() {
         return e
     }
 
+    private fun head(caption: String): LinearLayout {
+        val body = LinearLayout(this)
+        body.orientation = LinearLayout.VERTICAL
+        body.background = Th.round(Th.CARD, Th.CARD_EDGE, 18)
+        body.setPadding(Th.dp(this, 16), Th.dp(this, 14), Th.dp(this, 16), Th.dp(this, 14))
+
+        val h = LinearLayout(this)
+        h.orientation = LinearLayout.HORIZONTAL
+        h.gravity = Gravity.CENTER_VERTICAL
+        val bar = View(this)
+        bar.setBackgroundColor(Th.ACC)
+        h.addView(bar, LinearLayout.LayoutParams(Th.dp(this, 3), Th.dp(this, 14)))
+        val cap = Th.text(this, "  " + caption, 11f, Th.MU)
+        h.addView(cap)
+        body.addView(h)
+        return body
+    }
+
     private fun build(): View {
         val root = LinearLayout(this)
         root.orientation = LinearLayout.VERTICAL
         root.setBackgroundColor(Th.BG)
-        root.setPadding(Th.dp(this, 14), Th.dp(this, 28), Th.dp(this, 14), Th.dp(this, 28))
+        root.setPadding(Th.dp(this, 14), Th.dp(this, 30), Th.dp(this, 14), Th.dp(this, 30))
 
-        val brand = LinearLayout(this)
-        brand.orientation = LinearLayout.HORIZONTAL
-        brand.gravity = android.view.Gravity.CENTER_VERTICAL
-        val mark = View(this)
-        mark.setBackground(Th.round(Th.ACC, 0, 8, this))
-        brand.addView(mark, LinearLayout.LayoutParams(Th.dp(this, 28), Th.dp(this, 28)))
-        val name = Th.text(this, "  Gold Intelligence", 19f, Th.TX, true)
-        brand.addView(name)
-        root.addView(brand)
-
+        root.addView(Th.text(this, "Gold Intelligence", 20f, Th.TX, true))
         val sub = Th.text(this, "XAUUSD · حساب سنت · أهداف " + Tune.TP1_LABEL + " / " +
             Tune.TP2_LABEL + " / " + Tune.TP3_LABEL, 11.5f, Th.MU)
         sub.setPadding(0, Th.dp(this, 6), 0, 0)
         root.addView(sub)
-
         status = Th.text(this, "بيتم التحميل…", 10.5f, Th.MU)
         status.setPadding(0, Th.dp(this, 6), 0, 0)
         root.addView(status)
 
-        val pc = Th.card(this, "السعر اللحظي")
-        val pcc = Th.content(pc)
-        priceT = Th.text(this, "—", 34f, Th.TX, true)
+        val pc = head("السعر اللحظي")
+        priceT = Th.text(this, "—", 33f, Th.TX, true)
         priceT.setPadding(0, Th.dp(this, 6), 0, 0)
-        pcc.addView(priceT)
+        pc.addView(priceT)
         chart = ChartView(this)
         val clp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Th.dp(this, 168))
         clp.topMargin = Th.dp(this, 10)
-        pcc.addView(chart, clp)
+        pc.addView(chart, clp)
         root.addView(pc)
 
-        val tc0 = Th.card(this, "أفضل توصية")
-        val tcc = Th.content(tc0)
+        val tc0 = head("أفضل توصية")
         topT = Th.text(this, "…", 21f, Th.ACC, true)
         topT.setPadding(0, Th.dp(this, 6), 0, 0)
-        tcc.addView(topT)
+        tc0.addView(topT)
         topSub = Th.text(this, "—", 12.5f, Th.TX)
         topSub.setPadding(0, Th.dp(this, 8), 0, 0)
-        tcc.addView(topSub)
+        tc0.addView(topSub)
         root.addView(tc0)
 
-        val nc = Th.card(this, "الأخبار المؤثرة - توقيت القاهرة")
-        val ncc = Th.content(nc)
+        val nc = head("الأخبار المؤثرة - توقيت القاهرة")
         newsT = Th.text(this, "—", 11.5f, Th.TX)
         newsT.setPadding(0, Th.dp(this, 8), 0, 0)
-        ncc.addView(newsT)
+        nc.addView(newsT)
         root.addView(nc)
 
-        val cc = Th.card(this, "سياق السوق - الدولار والعائد")
-        val ccc = Th.content(cc)
+        val cc = head("سياق السوق - الدولار والعائد")
         ctxT = Th.text(this, "—", 11.5f, Th.TX)
         ctxT.setPadding(0, Th.dp(this, 8), 0, 0)
-        ccc.addView(ctxT)
+        cc.addView(ctxT)
         root.addView(cc)
 
-        val lc = Th.card(this, "التوصيات مرتبة")
-        val lcc = Th.content(lc)
+        val lc = head("التوصيات مرتبة")
         listT = Th.text(this, "—", 12f, Th.TX)
         listT.setPadding(0, Th.dp(this, 8), 0, 0)
-        lcc.addView(listT)
+        lc.addView(listT)
         root.addView(lc)
 
-        val bc = Th.card(this, "السجل التاريخي للقاعدة - مش وعد")
-        val bcc = Th.content(bc)
+        val bc = head("السجل التاريخي للقاعدة - مش وعد")
         btT = Th.text(this, "—", 11.5f, Th.TX)
         btT.setPadding(0, Th.dp(this, 8), 0, 0)
-        bcc.addView(btT)
+        bc.addView(btT)
         root.addView(bc)
 
-        val fc = Th.card(this, "المؤشرات والنماذج - قارنها بـ MT5")
-        val fcc = Th.content(fc)
+        val fc = head("المؤشرات والنماذج - قارنها بـ MT5")
         tfT = Th.text(this, "—", 11.5f, Th.TX)
         tfT.setPadding(0, Th.dp(this, 8), 0, 0)
-        fcc.addView(tfT)
+        fc.addView(tfT)
         root.addView(fc)
 
-        val dg = Th.card(this, "الموانع")
-        val dgc = Th.content(dg)
+        val dg = head("الموانع")
         diagT = Th.text(this, "—", 11f, Th.MU)
         diagT.setPadding(0, Th.dp(this, 8), 0, 0)
-        dgc.addView(diagT)
+        dg.addView(diagT)
         root.addView(dg)
 
-        val rc = Th.card(this, "حاسبة المخاطرة USC")
-        val rcc = Th.content(rc)
+        val rc = head("حاسبة المخاطرة USC")
         balE = field("الرصيد مثال 50000", "")
-        rcc.addView(balE)
+        rc.addView(balE)
         pctE = field("نسبة المخاطرة %", "2")
-        rcc.addView(pctE)
+        rc.addView(pctE)
         stopE = field("الوقف بالنقاط", "3")
-        rcc.addView(stopE)
+        rc.addView(stopE)
         val calc = Th.action(this, "احسب اللوت", true)
         calc.setOnClickListener { calcRun() }
-        rcc.addView(calc)
+        rc.addView(calc)
         riskT = Th.text(this, "1 لوت سنت = 1 أونصة - بدون عمولة", 11f, Th.MU)
         riskT.setPadding(0, Th.dp(this, 8), 0, 0)
-        rcc.addView(riskT)
+        rc.addView(riskT)
         root.addView(rc)
 
         testBtn = Th.action(this, "اختبار الاتصال")
@@ -592,7 +595,7 @@ class MainActivity : Activity() {
 
         val sv = ScrollView(this)
         sv.setBackgroundColor(Th.BG)
-        sv.addView(root, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        sv.addView(root)
         return sv
     }
 
@@ -604,17 +607,17 @@ class MainActivity : Activity() {
                 val c5 = Net.candles("5m", "5d")
                 val c15 = Net.candles("15m", "1mo")
                 val c1h = Net.candles("1h", "2y")
-                val sp = Net.spot()
+                val sp0 = Net.spot()
                 val tfs = listOf(Pair("5m", c5), Pair("15m", c15), Pair("1h", c1h))
                 val all = ArrayList<Sig.Cand>()
-                all.addAll(Sig.scan(tfs, sp, Tune.MIN_SCORE))
-                all.addAll(Ext.strategies(tfs, sp, Tune.MIN_SCORE))
+                all.addAll(Sig.scan(tfs, sp0, Tune.MIN_SCORE))
+                all.addAll(Ext.strategies(tfs, sp0, Tune.MIN_SCORE))
                 all.sortByDescending { it.score }
                 val diag = Ext.diag(c5, c15, c1h)
                 val bt = Bt.run(c5)
                 val ctx = Ctx.read()
                 val news = News.load()
-                ui.post { show(all, c5, sp, diag, bt, ctx, news) }
+                ui.post { show(all, c5, sp0, diag, bt, ctx, news) }
             } catch (e: Exception) {
                 val m = e.message ?: "خطأ"
                 ui.post {
@@ -627,10 +630,10 @@ class MainActivity : Activity() {
         }.start()
     }
 
-    private fun show(list: List<Sig.Cand>, c5: List<C>, sp: Double?, diag: String,
+    private fun show(list: List<Sig.Cand>, c5: List<C>, sp0: Double?, diag: String,
                      bt: Bt.Stats, ctx: List<Ctx.Trend>, news: List<News.Event>) {
         val f = SimpleDateFormat("HH:mm:ss", Locale.US)
-        val px = if (sp != null) sp else c5[c5.size - 1].c
+        val px = if (sp0 != null) sp0 else c5[c5.size - 1].c
         priceT.text = fmt(px)
         val nowMs = System.currentTimeMillis()
         val ageSec = (nowMs - c5[c5.size - 1].t) / 1000
