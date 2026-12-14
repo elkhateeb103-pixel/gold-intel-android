@@ -19,13 +19,21 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Locate Android SDK
+        run: |
+          SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_SDK_ROOT=$SDK" >> $GITHUB_ENV
+          echo "ANDROID_HOME=$SDK" >> $GITHUB_ENV
+          echo "sdk.dir=$SDK" > local.properties
+          ls "$SDK" || true
 
       - name: Install platform 34
         run: |
-          yes | sdkmanager --licenses > /dev/null 2>&1 || true
-          sdkmanager "platforms;android-34" "build-tools;34.0.0" || true
+          SM="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$SM" || SM=$(find "$ANDROID_SDK_ROOT" -name sdkmanager -type f | head -1)
+          echo "using $SM"
+          yes | "$SM" --licenses > /dev/null 2>&1 || true
+          "$SM" "platforms;android-34" "platform-tools" "build-tools;34.0.0" || true
 
       - name: Gradle
         uses: gradle/actions/setup-gradle@v3
@@ -33,7 +41,7 @@ jobs:
           gradle-version: '8.7'
 
       - name: Assemble
-        run: gradle assembleDebug --no-daemon --stacktrace
+        run: gradle assembleDebug --no-daemon --stacktrace --info
 
       - name: Keep APK
         run: cp app/build/outputs/apk/debug/app-debug.apk gold-intel.apk
@@ -42,6 +50,7 @@ jobs:
         with:
           name: gold-intel-apk
           path: gold-intel.apk
+          if-no-files-found: error
 
       - name: Publish release
         uses: softprops/action-gh-release@v2
