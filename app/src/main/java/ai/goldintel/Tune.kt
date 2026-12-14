@@ -8,7 +8,7 @@ object Tune {
     const val TP1_LABEL = "0.25%"
     const val TP2_LABEL = "0.5%"
     const val TP3_LABEL = "1%"
-    const val MIN_SCORE = 55
+    const val MIN_SCORE = 45
     const val STOP_ATR = 1.2
     const val SLIP_USD = 0.05
 
