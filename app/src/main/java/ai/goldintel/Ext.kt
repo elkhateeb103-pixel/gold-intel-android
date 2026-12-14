@@ -80,6 +80,32 @@ object Ext {
         return 100.0 * pos / (pos + neg)
     }
 
+    fun obvSlope(cs: List<C>, p: Int = 20): Double {
+        if (cs.size < p + 1) return Double.NaN
+        var obv = 0.0
+        val start = cs.size - p
+        var i = start
+        while (i < cs.size) {
+            if (cs[i].c > cs[i - 1].c) obv = obv + cs[i].v
+            if (cs[i].c < cs[i - 1].c) obv = obv - cs[i].v
+            i = i + 1
+        }
+        return obv
+    }
+
+    fun volRatio(cs: List<C>, p: Int = 20): Double {
+        if (cs.size < p + 1) return Double.NaN
+        var s = 0.0
+        var i = cs.size - 1 - p
+        while (i < cs.size - 1) {
+            s = s + cs[i].v
+            i = i + 1
+        }
+        val avg = s / p
+        if (avg <= 0.0) return Double.NaN
+        return cs[cs.size - 1].v / avg
+    }
+
     fun pivots(cs: List<C>): DoubleArray {
         if (cs.size < 10) return DoubleArray(0)
         val day = cs[cs.size - 1].t / 86400000L
@@ -227,6 +253,31 @@ object Ext {
         return out
     }
 
+    /** Candle shapes: engulfing, pin bar, inside bar breakout. */
+    private fun candles(cs: List<C>): List<Pair<String, String>> {
+        val out = ArrayList<Pair<String, String>>()
+        val n = cs.size
+        if (n < 3) return out
+        val a = cs[n - 2]
+        val b = cs[n - 1]
+        val bullEngulf = b.c > b.o && a.c < a.o && b.c >= a.o && b.o <= a.c
+        val bearEngulf = b.c < b.o && a.c > a.o && b.c <= a.o && b.o >= a.c
+        if (bullEngulf) out.add(Pair("ابتلاع صاعد", "buy"))
+        if (bearEngulf) out.add(Pair("ابتلاع هابط", "sell"))
+        val range = b.h - b.l
+        if (range > 0) {
+            val body = abs(b.c - b.o)
+            val lower = min(b.o, b.c) - b.l
+            val upper = b.h - max(b.o, b.c)
+            if (lower > 2 * body && upper < body) out.add(Pair("بن بار صاعد", "buy"))
+            if (upper > 2 * body && lower < body) out.add(Pair("بن بار هابط", "sell"))
+        }
+        if (b.h < a.h && b.l > a.l) {
+            out.add(Pair("شمعة داخلية - انتظار اختراق", ""))
+        }
+        return out
+    }
+
     private fun sessions(now: Long): String {
         val min = ((now / 60000L) % 1440L).toInt()
         val london = min in 420..960
@@ -296,23 +347,18 @@ object Ext {
         return sb.toString()
     }
 
-    /** Everything that is true for the whole market right now, computed once. */
-    private class Gate(val thin: Boolean, val newsTitle: String?, val newsAt: Long,
+    private class Gate(val thin: Boolean, val newsTitle: String?,
                        val dxy: Double, val yield10: Double, val silver: Double)
 
     private fun gate(now: Long): Gate {
         var title: String? = null
-        var at = 0L
         try {
             val b = News.blackout(News.load(), now)
-            if (b != null) {
-                title = b.title
-                at = b.at
-            }
+            if (b != null) title = b.title
         } catch (e: Exception) {
             title = null
         }
-        return Gate(thinSession(now), title, at, changePct("DX-Y.NYB"), changePct("^TNX"), changePct("SI=F"))
+        return Gate(thinSession(now), title, changePct("DX-Y.NYB"), changePct("^TNX"), changePct("SI=F"))
     }
 
     fun diag(c5: List<C>, c15: List<C>, c1h: List<C>): String {
@@ -361,6 +407,10 @@ object Ext {
             val l5 = DoubleArray(n5) { c5[it].l }
             val c5a = DoubleArray(n5) { c5[it].c }
             val a5 = Ind.last(Ind.atr(h5, l5, c5a, 14))
+            val obv = obvSlope(c5, 20)
+            val vr = volRatio(c5, 20)
+            sb.append("OBV آخر 20: ").append(if (obv.isNaN()) "—" else fmt(obv / 1000.0) + "k")
+            sb.append(" · الفوليوم/المتوسط: ").append(nz(vr)).append("\n")
             var hi = h5[n5 - 60]
             var lo = l5[n5 - 60]
             var i = n5 - 60
@@ -443,9 +493,12 @@ object Ext {
             val rsi = Ind.last(Ind.rsi(c, 14))
             val bands = bb(c)
             val e20 = Ind.last(Ind.ema(c, 20))
+            val e50 = Ind.last(Ind.ema(c, 50))
             val hist = Ind.macdHist(c)
             val adxv = Ind.adx(h, l, c, 14)
             val age = (now - cs[n - 1].t) / 60000.0
+            val vw = vwap(cs)
+            val pv = pivots(cs)
 
             var hi = h[n - 60]
             var lo = l[n - 60]
@@ -457,9 +510,11 @@ object Ext {
             }
             val mid = (hi + lo) / 2.0
             val premium = price > mid
+            val fibs = fib(hi, lo)
             val pats = patterns(cs, a)
             val bullPattern = pats.any { it.contains("قاع مزدوج") || it.contains("رأس وكتفين") || it.contains("مثلث صاعد") }
             val bearPattern = pats.any { it.contains("قمة مزدوجة") || it.contains("مثلث هابط") }
+            val cds = candles(cs)
 
             val ideas = ArrayList<Triple<String, String, String>>()
 
@@ -469,6 +524,56 @@ object Ext {
                 }
                 if (htfBias == "down" && price >= e20 - 0.2 * a && premium) {
                     ideas.add(Triple("ارتداد EMA20", "sell", "ارتداد للـEMA20 مع ترند هابط"))
+                }
+            }
+            if (!e50.isNaN()) {
+                if (htfBias == "up" && price <= e50 + 0.3 * a && !premium) {
+                    ideas.add(Triple("ارتداد EMA50", "buy", "عودة للـEMA50 مع ترند صاعد"))
+                }
+                if (htfBias == "down" && price >= e50 - 0.3 * a && premium) {
+                    ideas.add(Triple("ارتداد EMA50", "sell", "عودة للـEMA50 مع ترند هابط"))
+                }
+            }
+            if (!vw.isNaN()) {
+                if (htfBias == "up" && price <= vw + 0.3 * a && price >= vw - 0.6 * a) {
+                    ideas.add(Triple("ارتداد VWAP", "buy", "عند VWAP اليومي مع ترند صاعد"))
+                }
+                if (htfBias == "down" && price >= vw - 0.3 * a && price <= vw + 0.6 * a) {
+                    ideas.add(Triple("ارتداد VWAP", "sell", "عند VWAP اليومي مع ترند هابط"))
+                }
+            }
+            if (pv.size == 5) {
+                if (abs(price - pv[2]) < 0.4 * a && htfBias == "up") {
+                    ideas.add(Triple("ارتداد بيفوت", "buy", "عند الدعم S1 اليومي"))
+                }
+                if (abs(price - pv[1]) < 0.4 * a && htfBias == "down") {
+                    ideas.add(Triple("ارتداد بيفوت", "sell", "عند المقاومة R1 اليومية"))
+                }
+            }
+            if (htfBias == "up") {
+                if (abs(price - fibs[3]) < 0.35 * a || abs(price - fibs[4]) < 0.35 * a) {
+                    ideas.add(Triple("فيبو مع الترند", "buy", "عند 0.5 أو 0.618 فيبو مع ترند صاعد"))
+                }
+            }
+            if (htfBias == "down") {
+                if (abs(price - fibs[2]) < 0.35 * a || abs(price - fibs[3]) < 0.35 * a) {
+                    ideas.add(Triple("فيبو مع الترند", "sell", "عند 0.382 أو 0.5 فيبو مع ترند هابط"))
+                }
+            }
+            if (!bands.upper.isNaN() && bands.width < 0.006) {
+                if (price > bands.upper) {
+                    ideas.add(Triple("انفجار بولينجر", "buy", "اختراق علوي بعد انضغاط التذبذب"))
+                }
+                if (price < bands.lower) {
+                    ideas.add(Triple("انفجار بولينجر", "sell", "كسر سفلي بعد انضغاط التذبذب"))
+                }
+            }
+            for (cd in cds) {
+                if (cd.second == "buy" && htfBias == "up") {
+                    ideas.add(Triple("شموع", "buy", cd.first + " مع ترند صاعد"))
+                }
+                if (cd.second == "sell" && htfBias == "down") {
+                    ideas.add(Triple("شموع", "sell", cd.first + " مع ترند هابط"))
                 }
             }
             var hh20 = h[n - 21]
@@ -529,12 +634,10 @@ object Ext {
                 sc = sc + if (strat.contains("اختراق")) 12 else if (strat.contains("اختلاس")) 10 else 8
                 sc = sc + if (tf == "5m") 8 else if (tf == "15m") 10 else 12
                 sc = sc + if (age < 20) 5 else 1
+                if ((isBuy && bullPattern) || (!isBuy && bearPattern)) sc = sc + 8
 
                 val bl = ArrayList<String>()
 
-                if ((isBuy && bullPattern) || (!isBuy && bearPattern)) {
-                    sc = sc + 8
-                }
                 if (!g.dxy.isNaN()) {
                     if (isBuy && g.dxy > 0.4) { sc = sc - 12; bl.add("الدولار صاعد ضد الشراء") }
                     if (!isBuy && g.dxy < -0.4) { sc = sc - 12; bl.add("الدولار هابط ضد البيع") }
@@ -572,7 +675,7 @@ object Ext {
         val seen = HashSet<String>()
         out.sortByDescending { it.score }
         for (cand in out) {
-            val key = cand.tf + "|" + cand.dir
+            val key = cand.tf + "|" + cand.dir + "|" + cand.structure
             if (!seen.contains(key)) {
                 seen.add(key)
                 best.add(cand)
