@@ -172,7 +172,8 @@ object Sig {
     data class Cand(val tf: String, val dir: String, val entry: Double, val stop: Double,
                     val tp1: Double, val tp2: Double, val tp3: Double, val rr: Double,
                     val score: Int, val ok: Boolean, val blockers: List<String>,
-                    val structure: String, val pd: String, val bos: String)
+                    val structure: String, val pd: String, val bos: String,
+                    val eta1: String = "", val eta2: String = "")
 
     fun view(tf: String, cs: List<C>): V {
         val n = cs.size
@@ -295,59 +296,17 @@ object Sig {
                 val risk = abs(price - stop)
                 if (risk <= 1e-9) continue
 
-                val tps = DoubleArray(3)
-                var prev = 0.0
-                var u = 0
-                while (u < 3) {
-                    val mult = 2.0 + u
-                    val edge = if (d == "buy") price + mult * risk else price - mult * risk
-                    var pick = edge
-                    if (d == "buy" && hi.isNotEmpty()) {
-                        var v = 0
-                        while (v < hi.size) {
-                            val pv = h[hi[v]]
-                            if (pv >= edge) {
-                                pick = pv
-                                break
-                            }
-                            v = v + 1
-                        }
-                    }
-                    if (d == "sell" && lo.isNotEmpty()) {
-                        val sorted = ArrayList<Double>()
-                        var v = 0
-                        while (v < lo.size) {
-                            sorted.add(l[lo[v]])
-                            v = v + 1
-                        }
-                        sorted.sortDescending()
-                        v = 0
-                        while (v < sorted.size) {
-                            if (sorted[v] <= edge) {
-                                pick = sorted[v]
-                                break
-                            }
-                            v = v + 1
-                        }
-                    }
-                    if (u > 0) {
-                        if (d == "buy" && pick <= prev) pick = prev + 0.5 * risk
-                        if (d == "sell" && pick >= prev) pick = prev - 0.5 * risk
-                    }
-                    tps[u] = pick
-                    prev = pick
-                    u = u + 1
-                }
-                val rr = abs(tps[0] - price) / risk
+                val tp1 = if (d == "buy") price * 1.01 else price * 0.99
+                val tp2 = if (d == "buy") price * 1.02 else price * 0.98
+                val rr = abs(tp1 - price) / risk
 
                 var sc = 0
-                val align = when {
+                sc = sc + when {
                     htf == "up" && d == "buy" -> 15
                     htf == "down" && d == "sell" -> 15
                     htf == "range" -> 5
                     else -> 0
                 }
-                sc = sc + align
                 val structOk = (d == "buy" && structure == "up") || (d == "sell" && structure == "down")
                 sc = sc + if (structOk) 20 else 6
                 val bosOk = (d == "buy" && bos == "up") || (d == "sell" && bos == "down")
@@ -356,18 +315,19 @@ object Sig {
                 sc = sc + if (!adxv.isNaN() && adxv >= 22) 12 else 5
                 val pdOk = (d == "buy" && pd == "discount") || (d == "sell" && pd == "premium")
                 sc = sc + if (pdOk) 10 else 2
-                sc = sc + if (rr >= 2.5) 10 else if (rr >= 2.0) 6 else 1
+                sc = sc + if (rr >= 2.0) 10 else if (rr >= 1.5) 6 else 1
                 sc = sc + if (age < 20) 5 else 1
                 if (sc > 100) sc = 100
 
                 val bl = ArrayList<String>()
                 if (!pdOk) bl.add(if (d == "buy") "شراء في premium" else "بيع في discount")
-                if (rr < 2.0) bl.add("عائد/مخاطرة " + fmt(rr))
                 if (sc < minScore) bl.add("الجودة " + sc + " أقل من " + minScore)
                 if (age > 30) bl.add("بيانات متأخرة")
 
-                out.add(Cand(tf, d, price, stop, tps[0], tps[1], tps[2], rr, sc,
-                    bl.isEmpty(), bl, structure, pd, bos))
+                out.add(Cand(tf, d, price, stop, tp1, tp2, tp2, rr, sc,
+                    bl.isEmpty(), bl, structure, pd, bos,
+                    Ext.eta(abs(tp1 - price), a, Ext.tfMinutes(tf)),
+                    Ext.eta(abs(tp2 - price), a, Ext.tfMinutes(tf))))
             }
         }
         out.sortByDescending { it.score }
@@ -510,8 +470,8 @@ class MainActivity : Activity() {
         root.setBackgroundColor(bg)
         root.setPadding(dp(12), dp(24), dp(12), dp(24))
 
-        root.addView(lbl("Gold Intelligence AI 1.4", 20f, tx))
-        root.addView(lbl("XAUUSD - حساب سنت XAUUSDc", 12f, mu))
+        root.addView(lbl("Gold Intelligence AI 1.5", 20f, tx))
+        root.addView(lbl("XAUUSD - حساب سنت XAUUSDc - هدفين 1% و2%", 12f, mu))
         status = lbl("بيتم التحميل", 11f, mu)
         root.addView(status)
 
@@ -600,7 +560,7 @@ class MainActivity : Activity() {
         btn.setOnClickListener { refresh() }
         root.addView(btn)
 
-        root.addView(lbl("لا ينفّذ صفقات - الجودة مش نسبة نجاح - شموع GC=F", 10.5f, mu))
+        root.addView(lbl("لا ينفّذ صفقات - الجودة مش نسبة نجاح - الشموع GC=F", 10.5f, mu))
 
         val sv = ScrollView(this)
         sv.setBackgroundColor(bg)
@@ -655,9 +615,11 @@ class MainActivity : Activity() {
         if (ok != null) {
             topT.text = (if (ok.dir == "buy") "شراء " else "بيع ") + ok.tf + " - " + ok.structure
             topT.setTextColor(if (ok.dir == "buy") gr else rd)
-            topSub.text = "دخول " + fmt(ok.entry) + " - وقف " + fmt(ok.stop) +
-                " - TP1 " + fmt(ok.tp1) + " - TP2 " + fmt(ok.tp2) + " - TP3 " + fmt(ok.tp3) +
-                "\nعائد/مخاطرة " + fmt(ok.rr) + " - الجودة " + ok.score + "/100"
+            topSub.text = "دخول " + fmt(ok.entry) + " - وقف " + fmt(ok.stop) + " (" +
+                fmt(abs(ok.entry - ok.stop)) + " نقطة)\n" +
+                "TP1 " + fmt(ok.tp1) + " (1%) في " + ok.eta1 + "\n" +
+                "TP2 " + fmt(ok.tp2) + " (2%) في " + ok.eta2 + "\n" +
+                "عائد/مخاطرة " + fmt(ok.rr) + " - الجودة " + ok.score + "/100"
             stopE.setText(fmt(abs(ok.entry - ok.stop)))
             calcRun()
         } else {
@@ -675,8 +637,9 @@ class MainActivity : Activity() {
             sb.append(if (cd.dir == "buy") "شراء " else "بيع ").append(cd.tf)
             sb.append(" - ").append(cd.structure)
             sb.append(" - جودة ").append(cd.score)
-            sb.append(" - RR ").append(fmt(cd.rr))
             sb.append("\n   دخول ").append(fmt(cd.entry)).append(" / وقف ").append(fmt(cd.stop))
+            sb.append("\n   TP1 ").append(fmt(cd.tp1)).append(" في ").append(cd.eta1)
+            sb.append(" | TP2 ").append(fmt(cd.tp2)).append(" في ").append(cd.eta2)
             sb.append("\n   ")
             if (cd.ok) sb.append("مقبولة") else sb.append("مرفوضة: ").append(cd.blockers.joinToString(" - "))
             sb.append("\n")
