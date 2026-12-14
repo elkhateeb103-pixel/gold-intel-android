@@ -9,8 +9,6 @@ import kotlin.math.min
  *  from an external indicator service and nothing is filled in when missing. */
 object Ext {
 
-    private fun vol(cs: List<C>): DoubleArray = DoubleArray(cs.size) { cs[it].v }
-
     data class Bands(val upper: Double, val mid: Double, val lower: Double, val width: Double)
 
     fun bb(c: DoubleArray, p: Int = 20, m: Double = 2.0): Bands {
@@ -85,22 +83,6 @@ object Ext {
         return 100.0 * pos / (pos + neg)
     }
 
-    fun obvSlope(cs: List<C>, p: Int = 20): Double {
-        if (cs.size < p + 1) return Double.NaN
-        var obv = 0.0
-        val start = cs.size - p
-        var prev = obv
-        var i = start
-        while (i < cs.size) {
-            if (cs[i].c > cs[i - 1].c) obv = obv + cs[i].v
-            if (cs[i].c < cs[i - 1].c) obv = obv - cs[i].v
-            i = i + 1
-        }
-        prev = obv - obv
-        return obv
-    }
-
-    /** Classic pivots from the previous UTC day. */
     fun pivots(cs: List<C>): DoubleArray {
         if (cs.size < 10) return DoubleArray(0)
         val day = cs[cs.size - 1].t / 86400000L
@@ -121,7 +103,6 @@ object Ext {
         return doubleArrayOf(p, 2 * p - lo, 2 * p - hi, p + (hi - lo), p - (hi - lo))
     }
 
-    /** Fibonacci retracement of the latest swing leg. */
     fun fib(high: Double, low: Double): DoubleArray {
         val r = high - low
         return doubleArrayOf(high, high - 0.236 * r, high - 0.382 * r,
@@ -201,7 +182,7 @@ object Ext {
             val h5 = DoubleArray(n5) { c5[it].h }
             val l5 = DoubleArray(n5) { c5[it].l }
             val c5a = DoubleArray(n5) { c5[it].c }
-            val a5 = Ind.last(Ind.atr(h5 as DoubleArray, l5 as DoubleArray, c5a, 14))
+            val a5 = Ind.last(Ind.atr(h5, l5, c5a, 14))
             var hi = h5[n5 - 60]
             var lo = l5[n5 - 60]
             var i = n5 - 60
@@ -227,7 +208,29 @@ object Ext {
 
     private fun nz(v: Double): String = if (v.isNaN()) "—" else fmt(v)
 
-    /** Four independent strategies; each returns candidates in the shared shape. */
+    /** Minutes to travel `distance` at the pair's own pace.
+     *  A 5m bar typically carries about 0.6 x ATR of net movement here, so the
+     *  centre estimate is distance / (0.6 x ATR) bars; the range is +/- 50%.
+     *  It is an estimate, labelled as one; it is not a promise. */
+    fun eta(distance: Double, atr: Double, tfMinutes: Int): String {
+        if (atr.isNaN() || atr <= 0 || distance <= 0) return "غير متاح"
+        val bars = distance / (0.6 * atr)
+        val mins = bars * tfMinutes
+        val lo = Math.round(mins * 0.6).toInt()
+        val hi = Math.round(mins * 1.6).toInt()
+        if (hi < 2) return "أقل من دقيقتين"
+        if (hi < 60) return lo.toString() + "-" + hi + " دقيقة"
+        val loH = Math.round(lo / 6.0).toInt() / 10.0
+        val hiH = Math.round(hi / 6.0).toInt() / 10.0
+        return loH.toString() + "-" + hiH + " ساعة"
+    }
+
+    fun tfMinutes(tf: String): Int = when (tf) {
+        "1h" -> 60
+        "15m" -> 15
+        else -> 5
+    }
+
     fun strategies(tfs: List<Pair<String, List<C>>>, spot: Double?, minScore: Int): List<Sig.Cand> {
         val out = ArrayList<Sig.Cand>()
         var htfBias = "range"
@@ -265,16 +268,14 @@ object Ext {
 
             val ideas = ArrayList<Triple<String, String, String>>()
 
-            // S1 trend pullback: with HTF bias, price back to EMA20
             if (!e20.isNaN()) {
                 if (htfBias == "up" && price <= e20 + 0.2 * a && !premium) {
-                    ideas.add(Triple("pullback", "buy", "ارتداد للـEMA20 مع ترند صاعد"))
+                    ideas.add(Triple("ارتداد EMA20", "buy", "ارتداد للـEMA20 مع ترند صاعد"))
                 }
                 if (htfBias == "down" && price >= e20 - 0.2 * a && premium) {
-                    ideas.add(Triple("pullback", "sell", "ارتداد للـEMA20 مع ترند هابط"))
+                    ideas.add(Triple("ارتداد EMA20", "sell", "ارتداد للـEMA20 مع ترند هابط"))
                 }
             }
-            // S2 breakout retest: last bar closes beyond prior 20-bar extreme
             var hh20 = h[n - 21]
             var ll20 = l[n - 21]
             i = n - 21
@@ -284,55 +285,51 @@ object Ext {
                 i = i + 1
             }
             if (c[n - 1] > hh20 && c[n - 1] - hh20 < 1.0 * a) {
-                ideas.add(Triple("breakout", "buy", "اختراق وإعادة اختبار أعلى 20 شمعة"))
+                ideas.add(Triple("اختراق وريتست", "buy", "اختراق وإعادة اختبار أعلى 20 شمعة"))
             }
             if (c[n - 1] < ll20 && ll20 - c[n - 1] < 1.0 * a) {
-                ideas.add(Triple("breakout", "sell", "كسر وإعادة اختبار أدنى 20 شمعة"))
+                ideas.add(Triple("اختراق وريتست", "sell", "كسر وإعادة اختبار أدنى 20 شمعة"))
             }
-            // S3 range reversion: RSI extreme at the band
             if (!rsi.isNaN() && !bands.lower.isNaN()) {
                 if (rsi < 32 && price <= bands.lower + 0.3 * a) {
-                    ideas.add(Triple("range", "buy", "RSI تحت 32 عند الحد السفلي"))
+                    ideas.add(Triple("ارتداد رينج", "buy", "RSI تحت 32 عند الحد السفلي"))
                 }
                 if (rsi > 68 && price >= bands.upper - 0.3 * a) {
-                    ideas.add(Triple("range", "sell", "RSI فوق 68 عند الحد الأعلى"))
+                    ideas.add(Triple("ارتداد رينج", "sell", "RSI فوق 68 عند الحد الأعلى"))
                 }
             }
-            // S4 liquidity sweep: wick beyond the 20-bar extreme, close back inside
             if (h[n - 1] > hh20 && c[n - 1] < hh20) {
-                ideas.add(Triple("sweep", "sell", "اختلاس سيولة فوق القمة وإغلاق تحتها"))
+                ideas.add(Triple("اختلاس سيولة", "sell", "اختلاس سيولة فوق القمة وإغلاق تحتها"))
             }
             if (l[n - 1] < ll20 && c[n - 1] > ll20) {
-                ideas.add(Triple("sweep", "buy", "اختلاس سيولة تحت القاع وإغلاق فوقه"))
+                ideas.add(Triple("اختلاس سيولة", "buy", "اختلاس سيولة تحت القاع وإغلاق فوقه"))
             }
 
             for (idea in ideas) {
                 val strat = idea.first
                 val d = idea.second
-                val why = idea.third
                 val buf = 0.25 * a
                 var stop = if (d == "buy") price - 1.2 * a else price + 1.2 * a
                 if (d == "buy") stop = min(stop, lo - buf)
                 if (d == "sell") stop = max(stop, hi + buf)
                 val risk = abs(price - stop)
                 if (risk <= 1e-9) continue
-                val t1 = if (d == "buy") price + 2 * risk else price - 2 * risk
-                val t2 = if (d == "buy") price + 3 * risk else price - 3 * risk
-                val t3 = if (d == "buy") price + 4 * risk else price - 4 * risk
+                val tp1 = if (d == "buy") price * 1.01 else price * 0.99
+                val tp2 = if (d == "buy") price * 1.02 else price * 0.98
+                val rr = abs(tp1 - price) / risk
 
                 var sc = 0
-                val align = when {
+                sc = sc + when {
                     htfBias == "up" && d == "buy" -> 15
                     htfBias == "down" && d == "sell" -> 15
                     htfBias == "range" -> 5
                     else -> 0
                 }
-                sc = sc + align
                 sc = sc + if ((d == "buy" && !premium) || (d == "sell" && premium)) 15 else 3
                 sc = sc + if (!rsi.isNaN() && ((d == "buy" && rsi < 55) || (d == "sell" && rsi > 45))) 12 else 4
                 sc = sc + if ((d == "buy" && hist > 0) || (d == "sell" && hist < 0)) 12 else 4
                 sc = sc + if (!adxv.isNaN() && adxv >= 22) 10 else 5
-                sc = sc + if (strat == "breakout") 12 else if (strat == "sweep") 10 else 8
+                sc = sc + if (strat.contains("اختراق")) 12 else if (strat.contains("اختلاس")) 10 else 8
                 sc = sc + if (tf == "5m") 8 else if (tf == "15m") 10 else 12
                 sc = sc + if (age < 20) 5 else 1
                 if (sc > 100) sc = 100
@@ -340,8 +337,10 @@ object Ext {
                 val bl = ArrayList<String>()
                 if (sc < minScore) bl.add("الجودة " + sc + " أقل من " + minScore)
                 if (age > 30) bl.add("بيانات متأخرة")
-                out.add(Sig.Cand(tf, d, price, stop, t1, t2, t3, 2.0, sc, bl.isEmpty(), bl,
-                    strat, why, strat))
+                out.add(Sig.Cand(tf, d, price, stop, tp1, tp2, tp2, rr, sc, bl.isEmpty(), bl,
+                    strat, idea.third, strat,
+                    eta(abs(tp1 - price), a, tfMinutes(tf)),
+                    eta(abs(tp2 - price), a, tfMinutes(tf))))
             }
         }
         return out
