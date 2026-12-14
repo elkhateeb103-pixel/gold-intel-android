@@ -1,9 +1,13 @@
 package ai.goldintel
 
+import android.Manifest
 import android.app.Activity
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -500,12 +504,15 @@ class MainActivity : Activity() {
     private lateinit var stopE: EditText
     private lateinit var chart: ChartView
     private lateinit var btn: Button
+    private lateinit var bgBtn: Button
 
     private val ui = Handler(Looper.getMainLooper())
 
     override fun onCreate(s: Bundle?) {
         super.onCreate(s)
         window.decorView.layoutDirection = View.LAYOUT_DIRECTION_RTL
+        Notifier.setup(this)
+        askNotifications()
         setContentView(build())
         refresh()
         ui.postDelayed(object : Runnable {
@@ -514,6 +521,14 @@ class MainActivity : Activity() {
                 ui.postDelayed(this, 20000)
             }
         }, 20000)
+    }
+
+    private fun askNotifications() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+            }
+        }
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
@@ -546,16 +561,24 @@ class MainActivity : Activity() {
         root.setBackgroundColor(bg)
         root.setPadding(dp(12), dp(24), dp(12), dp(24))
 
-        root.addView(lbl("Gold Intelligence AI 1.2", 20f, tx))
+        root.addView(lbl("Gold Intelligence AI 1.3", 20f, tx))
         root.addView(lbl("XAUUSD - حساب سنت XAUUSDc", 12f, mu))
         status = lbl("بيتم التحميل", 11f, mu)
         root.addView(status)
+
+        bgBtn = Button(this)
+        bgBtn.text = "شغّل الإشعارات في الخلفية"
+        bgBtn.setOnClickListener {
+            startService(Intent(this, ScanService::class.java))
+            bgBtn.text = "المراقبة شغالة - هتوصلك توصية أول ما تظهر"
+        }
+        root.addView(bgBtn)
 
         val pc = box("السعر")
         priceT = lbl("—", 30f, tx)
         pc.addView(priceT)
         chart = ChartView(this)
-        pc.addView(chart, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(180)))
+        pc.addView(chart, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(170)))
         root.addView(pc)
 
         val tc0 = box("أفضل توصية")
@@ -570,13 +593,13 @@ class MainActivity : Activity() {
         lc.addView(listT)
         root.addView(lc)
 
-        val fc = box("الفريمات")
+        val fc = box("الفريمات ولوحة التشخيص - قارنها بـ MT5")
         tfT = lbl("—", 12f, tx)
         fc.addView(tfT)
         root.addView(fc)
 
-        val dg = box("لوحة التشخيص - قارنها بـ MT5")
-        diagT = lbl("—", 11.5f, tx)
+        val dg = box("الموانع")
+        diagT = lbl("—", 11.5f, mu)
         dg.addView(diagT)
         root.addView(dg)
 
@@ -627,11 +650,9 @@ class MainActivity : Activity() {
                 val c1h = Net.candles("1h", "2y")
                 val sp = Net.spot()
                 val tfs = listOf(Pair("5m", c5), Pair("15m", c15), Pair("1h", c1h))
-                val base = Sig.scan(tfs, sp, 70)
-                val extra = Ext.strategies(tfs, sp, 70)
                 val all = ArrayList<Sig.Cand>()
-                all.addAll(base)
-                all.addAll(extra)
+                all.addAll(Sig.scan(tfs, sp, 70))
+                all.addAll(Ext.strategies(tfs, sp, 70))
                 all.sortByDescending { it.score }
                 val diag = Ext.diag(c5, c15, c1h)
                 ui.post { show(all, c5, sp, diag) }
@@ -668,8 +689,7 @@ class MainActivity : Activity() {
             topT.setTextColor(if (ok.dir == "buy") gr else rd)
             topSub.text = "دخول " + fmt(ok.entry) + " - وقف " + fmt(ok.stop) +
                 " - TP1 " + fmt(ok.tp1) + " - TP2 " + fmt(ok.tp2) + " - TP3 " + fmt(ok.tp3) +
-                "\nعائد/مخاطرة " + fmt(ok.rr) + " - الجودة " + ok.score + "/100" +
-                "\n" + ok.pd
+                "\nعائد/مخاطرة " + fmt(ok.rr) + " - الجودة " + ok.score + "/100"
             stopE.setText(fmt(abs(ok.entry - ok.stop)))
             calcRun()
         } else {
@@ -696,21 +716,19 @@ class MainActivity : Activity() {
         }
         listT.text = if (sb.isEmpty()) "—" else sb.toString()
 
-        val vb = StringBuilder()
-        val names = ArrayList<String>()
-        names.add("5m")
-        names.add("15m")
-        names.add("1h")
-        val sets = ArrayList<List<C>>()
-        sets.add(c5)
-        var q = 0
-        while (q < 3) {
-            vb.append(names[q]).append(": ")
-            q = q + 1
-        }
-        vb.append("\n")
         tfT.text = diag
-        diagT.text = diag
+        val blk = StringBuilder()
+        if (ok == null) {
+            var j = 0
+            while (j < list.size && j < 4) {
+                val c = list[j]
+                blk.append(if (c.dir == "buy") "شراء " else "بيع ").append(c.tf).append(": ")
+                blk.append(c.blockers.joinToString(" - ")).append("\n")
+                j = j + 1
+            }
+        }
+        diagT.text = if (blk.isEmpty()) "مفيش موانع على أقوى مرشح" else blk.toString()
+        Notifier.maybe(this, list)
         chart.setData(c5)
         btn.isEnabled = true
         btn.text = "تحديث"
