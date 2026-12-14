@@ -615,9 +615,10 @@ class MainActivity : Activity() {
                 all.sortByDescending { it.score }
                 val diag = Ext.diag(c5, c15, c1h)
                 val bt = Bt.run(c5)
+                val bt15 = Bt.run(c15)
                 val ctx = Ctx.read()
                 val news = News.load()
-                ui.post { show(all, c5, sp0, diag, bt, ctx, news) }
+                ui.post { show(all, c5, sp0, diag, bt, bt15, ctx, news) }
             } catch (e: Exception) {
                 val m = e.message ?: "خطأ"
                 ui.post {
@@ -631,7 +632,7 @@ class MainActivity : Activity() {
     }
 
     private fun show(list: List<Sig.Cand>, c5: List<C>, sp0: Double?, diag: String,
-                     bt: Bt.Stats, ctx: List<Ctx.Trend>, news: List<News.Event>) {
+                     bt: Bt.Stats, bt15: Bt.Stats, ctx: List<Ctx.Trend>, news: List<News.Event>) {
         val f = SimpleDateFormat("HH:mm:ss", Locale.US)
         val px = if (sp0 != null) sp0 else c5[c5.size - 1].c
         priceT.text = fmt(px)
@@ -644,7 +645,7 @@ class MainActivity : Activity() {
         status.setTextColor(Th.MU)
 
         ctxT.text = Ctx.text(ctx)
-        btT.text = Bt.report(bt)
+        btT.text = Bt.report(bt) + "\n\n===== 15m (60 يوم) =====\n" + Bt.report(bt15)
         newsT.text = News.text(news, nowMs)
 
         val blockedByNews = News.blackout(news, nowMs)

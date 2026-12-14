@@ -604,6 +604,7 @@ object Ext {
             if (l[n - 1] < ll20 && c[n - 1] > ll20) {
                 ideas.add(Triple("اختلاس سيولة", "buy", "اختلاس سيولة تحت القاع وإغلاق فوقه"))
             }
+            ideas.addAll(Extra.ideas(cs, a, htfBias))
 
             for (idea in ideas) {
                 val strat = idea.first
