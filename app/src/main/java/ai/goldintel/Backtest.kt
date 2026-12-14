@@ -2,27 +2,24 @@ package ai.goldintel
 
 import kotlin.math.abs
 
-/** Historical check of one rule set, with an honest out-of-sample split.
+/** Historical check of one rule set, with an honest out-of-sample split and a
+ *  sensitivity pass over the stop setting.
  *
- *  Rule under test: trade only with the EMA20/EMA50 trend, skip the thin
- *  liquidity hours (21:00-01:59 UTC), stop at 1.2 x ATR, targets at the
- *  configured percentages. A bar that touches both stop and target counts as a
- *  loss (no ticks, so the pessimistic assumption).
+ *  Rule: trade only with the EMA20/EMA50 trend, skip the thin liquidity hours
+ *  (21:00-01:59 UTC), stop at N x ATR, targets at the configured percentages.
+ *  A bar that touches both stop and target counts as a loss (no ticks).
  *
- *  The history is split 60% / 40%: if the second half looks nothing like the
- *  first, the numbers are not something to trust. Nothing here is a forecast. */
+ *  The history is split 60% / 40%. The stop variants are judged on the second
+ *  half only, so the winner is not the one that fits the part it was picked on. */
 object Bt {
 
     data class One(val n: Int, val tp1: Int, val tp2: Int, val tp3: Int, val sl: Int, val rSum: Double)
 
     data class Stats(val all: One, val firstHalf: One, val secondHalf: One,
-                     val fromTs: Long, val toTs: Long)
+                     val fromTs: Long, val toTs: Long, val sens: List<One>, val sensStop: List<Double>)
 
     private fun pct(part: Int, n: Int): String =
         if (n == 0) "—" else String.format(java.util.Locale.US, "%.1f", 100.0 * part / n) + "%"
-
-    private fun pctOf(v: Double, n: Int): String =
-        if (n == 0) "—" else String.format(java.util.Locale.US, "%.1f", 100.0 * v / n) + "%"
 
     fun text(o: One, title: String): String {
         val sb = StringBuilder(title)
@@ -32,23 +29,7 @@ object Bt {
         sb.append(" · TP3 ").append(pct(o.tp3, o.n))
         sb.append(" · وقف ").append(pct(o.sl, o.n))
         val avg = if (o.n == 0) 0.0 else o.rSum / o.n
-        sb.append("\nمتوسط R: ")
-        sb.append(String.format(java.util.Locale.US, "%.2f", avg))
-        return sb.toString()
-    }
-
-    fun report(s: Stats): String {
-        if (s.all.n == 0) return "مفيش عينة كفاية على البيانات المتاحة - مش هحكم على القاعدة"
-        val sb = StringBuilder()
-        sb.append(text(s.all, "كل العينة"))
-        sb.append("\n\n")
-        sb.append(text(s.firstHalf, "النص الأول (بناء)"))
-        sb.append("\n\n")
-        sb.append(text(s.secondHalf, "النص التاني (اختبار)"))
-        sb.append("\n\n")
-        val a = s.all
-        sb.append("القاعدة: مع الترند EMA20/50، بدون ساعات 21-01، وقف 1.2 ATR")
-        sb.append("\nالنتايج مش وعد - لو النص التاني مختلف خد الأرقام بحذر")
+        sb.append("\nمتوسط R: ").append(String.format(java.util.Locale.US, "%.2f", avg))
         return sb.toString()
     }
 
@@ -57,24 +38,19 @@ object Bt {
         fun one() = One(n, tp1, tp2, tp3, sl, rSum)
     }
 
-    fun run(c5: List<C>, maxBarsAhead: Int = 200): Stats {
+    private fun walk(c5: List<C>, stopAtr: Double, from: Int, to: Int, maxBarsAhead: Int = 200): One {
         val n = c5.size
-        if (n < 120) return Stats(One(0, 0, 0, 0, 0, 0.0), One(0, 0, 0, 0, 0, 0.0),
-            One(0, 0, 0, 0, 0, 0.0), 0L, 0L)
+        if (n < 120 || from >= to) return One(0, 0, 0, 0, 0, 0.0)
         val c = DoubleArray(n) { c5[it].c }
         val h = DoubleArray(n) { c5[it].h }
         val l = DoubleArray(n) { c5[it].l }
         val e20 = Ind.ema(c, 20)
         val e50 = Ind.ema(c, 50)
         val a = Ind.atr(h, l, c, 14)
-        val split = (n * 0.6).toInt()
-
         val acc = Acc()
-        val acc1 = Acc()
-        val acc2 = Acc()
 
-        var i = 60
-        while (i < n - 2) {
+        var i = from
+        while (i < to - 2) {
             val atrV = a[i]
             if (atrV.isNaN() || atrV <= 0 || e20[i].isNaN() || e50[i].isNaN()) {
                 i = i + 1
@@ -92,7 +68,7 @@ object Bt {
                 continue
             }
             val entry = c[i]
-            val risk = Tune.STOP_ATR * atrV
+            val risk = stopAtr * atrV
             val stop = if (buy) entry - risk else entry + risk
             val t1 = Tune.tp1(entry, buy)
             val t2 = Tune.tp2(entry, buy)
@@ -118,21 +94,80 @@ object Bt {
                 i = i + 1
                 continue
             }
-
-            fun put(ac: Acc) {
-                ac.n = ac.n + 1
-                when (outcome) {
-                    "tp1" -> { ac.tp1 = ac.tp1 + 1; ac.rSum = ac.rSum + abs(t1 - entry) / risk }
-                    "tp2" -> { ac.tp2 = ac.tp2 + 1; ac.rSum = ac.rSum + abs(t2 - entry) / risk }
-                    "tp3" -> { ac.tp3 = ac.tp3 + 1; ac.rSum = ac.rSum + abs(t3 - entry) / risk }
-                    else -> { ac.sl = ac.sl + 1; ac.rSum = ac.rSum - 1.0 }
-                }
+            acc.n = acc.n + 1
+            when (outcome) {
+                "tp1" -> { acc.tp1 = acc.tp1 + 1; acc.rSum = acc.rSum + abs(t1 - entry) / risk }
+                "tp2" -> { acc.tp2 = acc.tp2 + 1; acc.rSum = acc.rSum + abs(t2 - entry) / risk }
+                "tp3" -> { acc.tp3 = acc.tp3 + 1; acc.rSum = acc.rSum + abs(t3 - entry) / risk }
+                else -> { acc.sl = acc.sl + 1; acc.rSum = acc.rSum - 1.0 }
             }
-            put(acc)
-            if (i < split) put(acc1) else put(acc2)
             i = j
         }
+        return acc.one()
+    }
 
-        return Stats(acc.one(), acc1.one(), acc2.one(), c5[0].t, c5[n - 1].t)
+    fun run(c5: List<C>): Stats {
+        val n = c5.size
+        if (n < 120) {
+            val z = One(0, 0, 0, 0, 0, 0.0)
+            return Stats(z, z, z, 0L, 0L, ArrayList<One>(), ArrayList<Double>())
+        }
+        val split = (n * 0.6).toInt()
+        val all = walk(c5, Tune.STOP_ATR, 60, n)
+        val first = walk(c5, Tune.STOP_ATR, 60, split)
+        val second = walk(c5, Tune.STOP_ATR, split, n)
+
+        val variants = ArrayList<Double>()
+        variants.add(1.0)
+        variants.add(1.2)
+        variants.add(1.5)
+        val outs = ArrayList<One>()
+        for (v in variants) outs.add(walk(c5, v, split, n))
+
+        return Stats(all, first, second, c5[0].t, c5[n - 1].t, outs, variants)
+    }
+
+    private fun avgR(o: One): Double = if (o.n == 0) 0.0 else o.rSum / o.n
+
+    fun report(s: Stats): String {
+        if (s.all.n == 0) return "مفيش عينة كفاية على البيانات المتاحة - مش هحكم على القاعدة"
+        val sb = StringBuilder()
+        sb.append(text(s.all, "كل العينة"))
+        sb.append("\n\n")
+        sb.append(text(s.firstHalf, "النص الأول (بناء)"))
+        sb.append("\n\n")
+        sb.append(text(s.secondHalf, "النص التاني (اختبار)"))
+        sb.append("\n\nحساسية الوقف على النص التاني:\n")
+        var bestIdx = -1
+        var bestR = -99.0
+        var k = 0
+        while (k < s.sens.size) {
+            val o = s.sens[k]
+            val r = avgR(o)
+            sb.append("وقف ").append(s.sensStop[k]).append("×ATR: ")
+            sb.append(o.n).append(" صفقة · TP1 ").append(pct(o.tp1, o.n))
+            sb.append(" · متوسط R ").append(String.format(java.util.Locale.US, "%.2f", r))
+            if (o.n >= 10 && r > bestR) {
+                bestR = r
+                bestIdx = k
+            }
+            sb.append("\n")
+            k = k + 1
+        }
+        if (bestIdx < 0) {
+            sb.append("العينة صغيرة على المقارنة - مفيش حكم")
+        } else {
+            sb.append("الأفضل على النص التاني: وقف ").append(s.sensStop[bestIdx]).append("×ATR")
+            sb.append(" (متوسط R ").append(String.format(java.util.Locale.US, "%.2f", bestR)).append(")")
+            val cur = Tune.STOP_ATR
+            if (abs(cur - s.sensStop[bestIdx]) > 0.001) {
+                sb.append("\nالتطبيق شغال حاليًا بـ").append(cur).append("×ATR، والفرق ده قرارك")
+            } else {
+                sb.append("\nده نفس إعداد التطبيق حاليًا")
+            }
+        }
+        sb.append("\nالقاعدة: مع الترند EMA20/50، بدون ساعات 21-01، أهداف مركبة")
+        sb.append("\nالنتايج مش وعد - عينة صغيرة معناها ثقة أقل")
+        return sb.toString()
     }
 }
