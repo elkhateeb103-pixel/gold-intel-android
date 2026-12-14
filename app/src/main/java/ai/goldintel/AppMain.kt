@@ -5,7 +5,9 @@ import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Canvas
+import android.graphics.DashPathEffect
 import android.graphics.Paint
+import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -14,6 +16,8 @@ import android.text.InputType
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
+import android.view.View.MeasureSpec
+import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -341,12 +345,40 @@ object Sig {
 class ChartView(ctx: Activity) : View(ctx) {
 
     private var data: List<C> = ArrayList()
+    private var sEntry: Double? = null
+    private var sStop: Double? = null
+    private var sTp1: Double? = null
+    private var sTp2: Double? = null
+    private var sTp3: Double? = null
+
+    private val dens = resources.displayMetrics.density
     private val up = Paint().apply { color = Th.UP; isAntiAlias = true }
     private val dn = Paint().apply { color = Th.DN; isAntiAlias = true }
     private val grid = Paint().apply { color = 0xFF1A222B.toInt(); strokeWidth = 1f }
+    private val dash = Paint().apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.4f * dens
+        pathEffect = DashPathEffect(floatArrayOf(7f * dens, 6f * dens), 0f)
+        isAntiAlias = true
+    }
+    private val tag = Paint().apply {
+        isAntiAlias = true
+        textSize = 9.5f * dens
+        typeface = Typeface.MONOSPACE
+    }
 
     fun setData(c: List<C>) {
         data = if (c.size > 120) c.subList(c.size - 120, c.size) else c
+        invalidate()
+    }
+
+    /** Entry / stop / targets of the current best candidate. Nulls = draw nothing. */
+    fun setSignal(entry: Double?, stop: Double?, tp1: Double?, tp2: Double?, tp3: Double?) {
+        sEntry = entry
+        sStop = stop
+        sTp1 = tp1
+        sTp2 = tp2
+        sTp3 = tp3
         invalidate()
     }
 
@@ -368,6 +400,13 @@ class ChartView(ctx: Activity) : View(ctx) {
             if (data[k].l < lo) lo = data[k].l
             k = k + 1
         }
+        val levels = listOf(sEntry, sStop, sTp1, sTp2, sTp3)
+        for (lv in levels) {
+            if (lv != null && !lv.isNaN()) {
+                if (lv > hi) hi = lv
+                if (lv < lo) lo = lv
+            }
+        }
         val pad = (hi - lo) * 0.08
         hi = hi + pad
         lo = lo - pad
@@ -385,10 +424,111 @@ class ChartView(ctx: Activity) : View(ctx) {
             canvas.drawRect(cx - bw / 2f, top, cx + bw / 2f, if (bot - top < 1f) top + 1f else bot, p)
             x = x + 1
         }
+        level(canvas, w, hh, lo, span, sEntry, Th.ACC, "E")
+        level(canvas, w, hh, lo, span, sStop, Th.DN, "SL")
+        level(canvas, w, hh, lo, span, sTp1, Th.UP, "TP1")
+        level(canvas, w, hh, lo, span, sTp2, Th.UP, "TP2")
+        level(canvas, w, hh, lo, span, sTp3, Th.UP, "TP3")
+    }
+
+    private fun level(canvas: Canvas, w: Float, hgt: Float, lo: Double, span: Double,
+                      v: Double?, color: Int, name: String) {
+        if (v == null || v.isNaN()) return
+        val y = (hgt * (1.0 - (v - lo) / span)).toFloat()
+        if (y < 0f || y > hgt) return
+        dash.color = color
+        canvas.drawLine(0f, y, w, y, dash)
+        tag.color = color
+        canvas.drawText(name + " " + fmt(v), 4f * dens, y - 3f * dens, tag)
     }
 
     private fun yv(price: Double, lo: Double, span: Double, hgt: Float): Float {
         return (hgt * (1.0 - (price - lo) / span)).toFloat()
+    }
+}
+
+/** Chips that flow onto as many lines as they need; nothing is cut. */
+class FlowRow(ctx: Activity) : ViewGroup(ctx) {
+
+    private val gap = Th.dp(ctx, 6)
+
+    override fun generateDefaultLayoutParams(): ViewGroup.LayoutParams =
+        ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+
+    override fun onMeasure(widthSpec: Int, heightSpec: Int) {
+        val wSize = MeasureSpec.getSize(widthSpec)
+        val avail = max(0, wSize - paddingLeft - paddingRight)
+        var x = 0
+        var rowH = 0
+        var total = paddingTop + paddingBottom
+        var i = 0
+        while (i < childCount) {
+            val ch = getChildAt(i)
+            if (ch.visibility != View.GONE) {
+                measureChild(ch, MeasureSpec.makeMeasureSpec(avail, MeasureSpec.AT_MOST),
+                    MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
+                val cw = ch.measuredWidth
+                val chh = ch.measuredHeight
+                if (x > 0 && x + gap + cw > avail) {
+                    total = total + rowH + gap
+                    x = 0
+                    rowH = 0
+                }
+                if (x > 0) x = x + gap
+                x = x + cw
+                if (chh > rowH) rowH = chh
+            }
+            i = i + 1
+        }
+        total = total + rowH
+        var outH = total
+        val mode = MeasureSpec.getMode(heightSpec)
+        if (mode == MeasureSpec.EXACTLY) outH = MeasureSpec.getSize(heightSpec)
+        if (mode == MeasureSpec.AT_MOST) outH = min(total, MeasureSpec.getSize(heightSpec))
+        setMeasuredDimension(wSize, outH)
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        val avail = r - l - paddingLeft - paddingRight
+        val rtl = layoutDirection == View.LAYOUT_DIRECTION_RTL
+        val rows = ArrayList<ArrayList<View>>()
+        var cur = ArrayList<View>()
+        var used = 0
+        var i = 0
+        while (i < childCount) {
+            val ch = getChildAt(i)
+            if (ch.visibility != View.GONE) {
+                val cw = ch.measuredWidth
+                if (cur.isNotEmpty() && used + gap + cw > avail) {
+                    rows.add(cur)
+                    cur = ArrayList()
+                    used = 0
+                }
+                if (cur.isNotEmpty()) used = used + gap
+                used = used + cw
+                cur.add(ch)
+            }
+            i = i + 1
+        }
+        if (cur.isNotEmpty()) rows.add(cur)
+        var y = paddingTop
+        for (row in rows) {
+            var rowH = 0
+            for (ch in row) if (ch.measuredHeight > rowH) rowH = ch.measuredHeight
+            var x = if (rtl) paddingLeft + avail else paddingLeft
+            for (ch in row) {
+                val cw = ch.measuredWidth
+                if (rtl) {
+                    x = x - cw
+                    ch.layout(x, y, x + cw, y + ch.measuredHeight)
+                    x = x - gap
+                } else {
+                    ch.layout(x, y, x + cw, y + ch.measuredHeight)
+                    x = x + cw + gap
+                }
+            }
+            y = y + rowH + gap
+        }
     }
 }
 
@@ -397,11 +537,12 @@ class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var priceT: TextView
     private lateinit var priceAgeT: TextView
+    private lateinit var topCard: LinearLayout
     private lateinit var topT: TextView
     private lateinit var topSub: TextView
     private lateinit var listT: TextView
     private lateinit var tfT: TextView
-    private lateinit var diagT: TextView
+    private lateinit var diagBox: FlowRow
     private lateinit var btT: TextView
     private lateinit var ctxT: TextView
     private lateinit var newsT: TextView
@@ -413,6 +554,15 @@ class MainActivity : Activity() {
     private lateinit var btn: Button
     private lateinit var bgBtn: Button
     private lateinit var testBtn: Button
+    private lateinit var content: LinearLayout
+    private lateinit var scroll: ScrollView
+
+    private val tabs = ArrayList<TextView>()
+    private val groups = ArrayList<ArrayList<View>>()
+    private var active = -1
+    private var flashSeq = 0
+    private val flashUp = 0x5516C784
+    private val flashDown = 0x55EA3943
 
     private val ui = Handler(Looper.getMainLooper())
     private val tick = Handler(Looper.getMainLooper())
@@ -472,8 +622,12 @@ class MainActivity : Activity() {
     private fun head(caption: String): LinearLayout {
         val body = LinearLayout(this)
         body.orientation = LinearLayout.VERTICAL
-        body.background = Th.round(Th.CARD, Th.CARD_EDGE, 18)
+        body.background = Th.round(Th.CARD, Th.CARD_EDGE, 18, this)
         body.setPadding(Th.dp(this, 16), Th.dp(this, 14), Th.dp(this, 16), Th.dp(this, 14))
+        val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT)
+        lp.topMargin = Th.dp(this, 10)
+        body.layoutParams = lp
 
         val h = LinearLayout(this)
         h.orientation = LinearLayout.HORIZONTAL
@@ -487,23 +641,92 @@ class MainActivity : Activity() {
         return body
     }
 
-    private fun build(): View {
-        val root = LinearLayout(this)
-        root.orientation = LinearLayout.VERTICAL
-        root.setBackgroundColor(Th.BG)
-        root.setPadding(Th.dp(this, 14), Th.dp(this, 30), Th.dp(this, 14), Th.dp(this, 30))
+    private fun chip(text: String, color: Int): TextView {
+        val t = TextView(this)
+        t.text = text
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+        t.setTextColor(color)
+        t.setLineSpacing(0f, 1.1f)
+        t.setPadding(Th.dp(this, 10), Th.dp(this, 5), Th.dp(this, 10), Th.dp(this, 5))
+        t.background = Th.round(0xFF151D26.toInt(), color, 12, this)
+        return t
+    }
 
-        root.addView(Th.text(this, "Gold Intelligence", 20f, Th.TX, true))
+    private fun tab(label: String): TextView {
+        val t = TextView(this)
+        t.text = label
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+        t.gravity = Gravity.CENTER
+        t.setPadding(0, Th.dp(this, 11), 0, Th.dp(this, 11))
+        val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        lp.leftMargin = Th.dp(this, 4)
+        lp.rightMargin = Th.dp(this, 4)
+        t.layoutParams = lp
+        t.isClickable = true
+        t.setOnClickListener { select(tabs.indexOf(t)) }
+        return t
+    }
+
+    private fun addGroup(vararg v: View) {
+        val g = ArrayList<View>()
+        for (x in v) g.add(x)
+        groups.add(g)
+    }
+
+    private fun select(i: Int) {
+        if (i < 0 || i >= groups.size || i == active) return
+        active = i
+        content.removeAllViews()
+        for (v in groups[i]) content.addView(v)
+        var k = 0
+        while (k < tabs.size) {
+            val on = k == i
+            tabs[k].setTextColor(if (on) 0xFF12161B.toInt() else Th.MU)
+            tabs[k].background = if (on) Th.round(Th.ACC, 0, 14, this)
+            else Th.round(0xFF12161B.toInt(), Th.CARD_EDGE, 14, this)
+            k = k + 1
+        }
+        scroll.scrollTo(0, 0)
+    }
+
+    private fun flash(fill: Int) {
+        flashSeq = flashSeq + 1
+        val mine = flashSeq
+        priceT.background = Th.round(fill, 0, 10, this)
+        ui.postDelayed({
+            if (mine == flashSeq) priceT.background = null
+        }, 250)
+    }
+
+    private fun build(): View {
+        val outer = LinearLayout(this)
+        outer.orientation = LinearLayout.VERTICAL
+        outer.setBackgroundColor(Th.BG)
+        outer.setPadding(Th.dp(this, 14), Th.dp(this, 26), Th.dp(this, 14), 0)
+
+        outer.addView(Th.text(this, "Gold Intelligence", 20f, Th.TX, true))
         val sub = Th.text(this, "XAUUSD · حساب سنت · أهداف " + Tune.TP1_LABEL + " / " +
             Tune.TP2_LABEL + " / " + Tune.TP3_LABEL, 11.5f, Th.MU)
         sub.setPadding(0, Th.dp(this, 6), 0, 0)
-        root.addView(sub)
+        outer.addView(sub)
         status = Th.text(this, "بيتم التحميل…", 10.5f, Th.MU)
         status.setPadding(0, Th.dp(this, 6), 0, 0)
-        root.addView(status)
+        outer.addView(status)
+
+        scroll = ScrollView(this)
+        scroll.setBackgroundColor(Th.BG)
+        scroll.layoutDirection = View.LAYOUT_DIRECTION_RTL
+        content = LinearLayout(this)
+        content.orientation = LinearLayout.VERTICAL
+        content.setPadding(0, 0, 0, Th.dp(this, 12))
+        scroll.addView(content)
+        val svlp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        svlp.topMargin = Th.dp(this, 8)
+        outer.addView(scroll, svlp)
 
         val pc = head("السعر اللحظي")
         priceT = Th.text(this, "—", 33f, Th.TX, true)
+        priceT.setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
         priceT.setPadding(0, Th.dp(this, 6), 0, 0)
         pc.addView(priceT)
         priceAgeT = Th.text(this, "تحديث السعر: —", 10.5f, Th.MU)
@@ -513,52 +736,47 @@ class MainActivity : Activity() {
         val clp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Th.dp(this, 168))
         clp.topMargin = Th.dp(this, 10)
         pc.addView(chart, clp)
-        root.addView(pc)
 
-        val tc0 = head("أفضل توصية")
+        topCard = head("أفضل توصية")
         topT = Th.text(this, "…", 21f, Th.ACC, true)
         topT.setPadding(0, Th.dp(this, 6), 0, 0)
-        tc0.addView(topT)
+        topCard.addView(topT)
         topSub = Th.text(this, "—", 12.5f, Th.TX)
+        topSub.setTypeface(Typeface.MONOSPACE)
         topSub.setPadding(0, Th.dp(this, 8), 0, 0)
-        tc0.addView(topSub)
-        root.addView(tc0)
+        topCard.addView(topSub)
 
         val nc = head("الأخبار المؤثرة - توقيت القاهرة")
         newsT = Th.text(this, "—", 11.5f, Th.TX)
         newsT.setPadding(0, Th.dp(this, 8), 0, 0)
         nc.addView(newsT)
-        root.addView(nc)
 
         val cc = head("سياق السوق - الدولار والعائد")
         ctxT = Th.text(this, "—", 11.5f, Th.TX)
         ctxT.setPadding(0, Th.dp(this, 8), 0, 0)
         cc.addView(ctxT)
-        root.addView(cc)
 
         val lc = head("التوصيات مرتبة")
         listT = Th.text(this, "—", 12f, Th.TX)
         listT.setPadding(0, Th.dp(this, 8), 0, 0)
         lc.addView(listT)
-        root.addView(lc)
 
         val bc = head("السجل التاريخي للقاعدة - مش وعد")
         btT = Th.text(this, "—", 11.5f, Th.TX)
         btT.setPadding(0, Th.dp(this, 8), 0, 0)
         bc.addView(btT)
-        root.addView(bc)
 
         val fc = head("المؤشرات والنماذج - قارنها بـ MT5")
         tfT = Th.text(this, "—", 11.5f, Th.TX)
         tfT.setPadding(0, Th.dp(this, 8), 0, 0)
         fc.addView(tfT)
-        root.addView(fc)
 
         val dg = head("الموانع")
-        diagT = Th.text(this, "—", 11f, Th.MU)
-        diagT.setPadding(0, Th.dp(this, 8), 0, 0)
-        dg.addView(diagT)
-        root.addView(dg)
+        diagBox = FlowRow(this)
+        val dlp = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        dlp.topMargin = Th.dp(this, 8)
+        dg.addView(diagBox, dlp)
 
         val rc = head("حاسبة المخاطرة USC")
         balE = field("الرصيد مثال 50000", "")
@@ -573,7 +791,6 @@ class MainActivity : Activity() {
         riskT = Th.text(this, "1 لوت سنت = 1 أونصة - بدون عمولة", 11f, Th.MU)
         riskT.setPadding(0, Th.dp(this, 8), 0, 0)
         rc.addView(riskT)
-        root.addView(rc)
 
         testBtn = Th.action(this, "اختبار الاتصال")
         testBtn.setOnClickListener {
@@ -587,7 +804,6 @@ class MainActivity : Activity() {
                 }
             }.start()
         }
-        root.addView(testBtn)
 
         bgBtn = Th.action(this, "شغّل المراقبة في الخلفية")
         bgBtn.setOnClickListener {
@@ -598,20 +814,34 @@ class MainActivity : Activity() {
                 bgBtn.text = "مش قادر أشغل المراقبة"
             }
         }
-        root.addView(bgBtn)
 
         btn = Th.action(this, "تحديث الآن", true)
         btn.setOnClickListener { refresh() }
-        root.addView(btn)
 
         val foot = Th.text(this, "لا ينفّذ صفقات · الجودة مش نسبة نجاح · شموع GC=F", 10f, Th.MU)
         foot.setPadding(0, Th.dp(this, 14), 0, 0)
-        root.addView(foot)
+        foot.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT)
 
-        val sv = ScrollView(this)
-        sv.setBackgroundColor(Th.BG)
-        sv.addView(root)
-        return sv
+        addGroup(pc, topCard, nc, cc, foot)
+        addGroup(lc, bc, fc, dg, foot)
+        addGroup(rc, testBtn, bgBtn, btn, foot)
+
+        val bar = LinearLayout(this)
+        bar.orientation = LinearLayout.HORIZONTAL
+        bar.setPadding(0, Th.dp(this, 6), 0, Th.dp(this, 10))
+        val names = arrayListOf("نظرة", "تحليل", "مخاطرة")
+        var i = 0
+        while (i < names.size) {
+            val t = tab(names[i])
+            tabs.add(t)
+            bar.addView(t)
+            i = i + 1
+        }
+        outer.addView(bar)
+
+        select(0)
+        return outer
     }
 
     private fun refresh() {
@@ -665,9 +895,15 @@ class MainActivity : Activity() {
                     lastPx = s
                     lastPxAt = System.currentTimeMillis()
                     priceT.text = fmt(s)
-                    if (prev != null && s > prev) priceT.setTextColor(Th.UP)
-                    else if (prev != null && s < prev) priceT.setTextColor(Th.DN)
-                    else priceT.setTextColor(Th.TX)
+                    if (prev != null && s > prev) {
+                        priceT.setTextColor(Th.UP)
+                        flash(flashUp)
+                    } else if (prev != null && s < prev) {
+                        priceT.setTextColor(Th.DN)
+                        flash(flashDown)
+                    } else {
+                        priceT.setTextColor(Th.TX)
+                    }
                     paintQuoteAge(false)
                 } else {
                     val keep = lastPx
@@ -728,26 +964,42 @@ class MainActivity : Activity() {
         }
 
         if (blockedByNews != null) {
+            topCard.background = Th.round(0xFF2A2410.toInt(), Th.CARD_EDGE, 18, this)
+            topT.setTextSize(TypedValue.COMPLEX_UNIT_SP, 32f)
             topT.text = "لا تداول"
             topT.setTextColor(Th.ACC)
+            topSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
             topSub.text = "نافذة خبر قوي: " + blockedByNews.title + " - " + News.whenText(blockedByNews.at) +
                 "\nالمنع تلقائي قبل/بعد الخبر بـ45 دقيقة"
+            chart.setSignal(null, null, null, null, null)
         } else if (ok != null) {
-            topT.text = (if (ok.dir == "buy") "شراء " else "بيع ") + ok.tf + " · " + ok.structure
-            topT.setTextColor(if (ok.dir == "buy") Th.UP else Th.DN)
-            topSub.text = "دخول " + fmt(ok.entry) + " · وقف " + fmt(ok.stop) + " (" +
-                fmt(abs(ok.entry - ok.stop)) + " نقطة)\n" +
-                "TP1 " + fmt(ok.tp1) + " (" + Tune.TP1_LABEL + ") في " + ok.eta1 + "\n" +
-                "TP2 " + fmt(ok.tp2) + " (" + Tune.TP2_LABEL + ") في " + ok.eta2 + "\n" +
-                "TP3 " + fmt(ok.tp3) + " (" + Tune.TP3_LABEL + ") في " + ok.eta3 + "\n" +
-                "عائد/مخاطرة " + fmt(ok.rr) + " · الجودة " + ok.score + "/100"
-            stopE.setText(fmt(abs(ok.entry - ok.stop)))
+            val c = ok!!
+            topCard.background = Th.round(
+                if (c.dir == "buy") 0xFF0E2A20.toInt() else 0xFF2A1216.toInt(),
+                Th.CARD_EDGE, 18, this)
+            topT.setTextSize(TypedValue.COMPLEX_UNIT_SP, 21f)
+            topT.text = (if (c.dir == "buy") "شراء " else "بيع ") + c.tf + " · " + c.structure
+            topT.setTextColor(if (c.dir == "buy") Th.UP else Th.DN)
+            topSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            topSub.text = "دخول " + fmt(c.entry) + " · وقف " + fmt(c.stop) + " (" +
+                fmt(abs(c.entry - c.stop)) + " نقطة)\n" +
+                "TP1 " + fmt(c.tp1) + " (" + Tune.TP1_LABEL + ") في " + c.eta1 + "\n" +
+                "TP2 " + fmt(c.tp2) + " (" + Tune.TP2_LABEL + ") في " + c.eta2 + "\n" +
+                "TP3 " + fmt(c.tp3) + " (" + Tune.TP3_LABEL + ") في " + c.eta3 + "\n" +
+                "عائد/مخاطرة " + fmt(c.rr) + " · الجودة " + c.score + "/100"
+            stopE.setText(fmt(abs(c.entry - c.stop)))
             calcRun()
+            chart.setSignal(c.entry, c.stop, c.tp1, c.tp2, c.tp3)
         } else {
+            topCard.background = Th.round(0xFF2A2410.toInt(), Th.CARD_EDGE, 18, this)
+            topT.setTextSize(TypedValue.COMPLEX_UNIT_SP, 32f)
             topT.text = "لا تداول"
             topT.setTextColor(Th.ACC)
-            topSub.text = if (list.isEmpty()) "مفيش مرشحين" else
-                "أقوى مرشح " + list[0].score + "/100 ومرفوض: " + list[0].blockers.joinToString(" · ")
+            topSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+            topSub.text = if (list.isEmpty()) "مفيش مرشحين"
+            else "أقوى مرشح " + list[0].score + "/100 · " +
+                (list[0].blockers.firstOrNull() ?: "الجودة أقل من المطلوب")
+            chart.setSignal(null, null, null, null, null)
         }
 
         val sb = StringBuilder()
@@ -772,17 +1024,23 @@ class MainActivity : Activity() {
         listT.text = if (sb.isEmpty()) "—" else sb.toString()
 
         tfT.text = diag
-        val blk = StringBuilder()
+
+        diagBox.removeAllViews()
         if (ok == null) {
             var j = 0
             while (j < list.size && j < 4) {
                 val c = list[j]
-                blk.append(if (c.dir == "buy") "شراء " else "بيع ").append(c.tf).append(": ")
-                blk.append(c.blockers.joinToString(" · ")).append("\n")
+                val hdr = (if (c.dir == "buy") "شراء " else "بيع ") + c.tf + " · " +
+                    c.score + "/100"
+                val body = c.blockers.joinToString(" · ")
+                diagBox.addView(chip(if (body.isEmpty()) hdr else hdr + " · " + body, Th.ACC))
                 j = j + 1
             }
         }
-        diagT.text = if (blk.isEmpty()) "مفيش موانع على أقوى مرشح" else blk.toString()
+        if (diagBox.childCount == 0) {
+            diagBox.addView(chip("مفيش موانع على أقوى مرشح", Th.MU))
+        }
+
         if (blockedByNews == null) Notifier.maybe(this, list)
         chart.setData(c5)
         btn.isEnabled = true
