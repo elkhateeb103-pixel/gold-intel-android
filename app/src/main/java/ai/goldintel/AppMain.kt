@@ -44,7 +44,7 @@ object Net {
     }
 
     fun candles(tf: String, rng: String): List<C> {
-        val iv = if (tf == "1h") "60m" else if (tf == "15m") "15m" else "5m"
+        val iv = if (tf == "1h") "60m" else tf
         val url = "https://query2.finance.yahoo.com/v8/finance/chart/GC=F?interval=" + iv + "&range=" + rng
         val j = JSONObject(get(url))
         val r = j.getJSONObject("chart").getJSONArray("result").getJSONObject(0)
@@ -201,7 +201,8 @@ object Risk {
         val lots = floor(raw / 0.01) * 0.01
         if (lots < MIN_LOT) {
             val need = MIN_LOT * lpl
-            return R(false, 0.0, eq, risk, lpl, "المخاطرة أقل من الحد الأدنى 0.01 لوت: تحتاج " + fmt(need) + " دولار على الأقل")
+            return R(false, 0.0, eq, risk, lpl,
+                "المخاطرة أقل من 0.01 لوت: تحتاج " + fmt(need) + " دولار على الأقل")
         }
         val capped = min(lots, MAX_LOT)
         return R(true, capped, eq, risk, lpl, "")
@@ -214,10 +215,10 @@ object Sig {
 
     data class V(val tf: String, val bias: String, val rsi: Double, val adx: Double, val atr: Double)
 
-    data class Out(val dec: String, val price: Double, val entry: Double, val stop: Double,
-                   val t1: Double, val t2: Double, val t3: Double, val rr: Double,
-                   val score: Int, val blockers: List<String>, val reasons: List<String>,
-                   val structure: String, val pd: String, val bos: String, val views: List<V>)
+    data class Cand(val tf: String, val dir: String, val entry: Double, val stop: Double,
+                    val tp1: Double, val tp2: Double, val tp3: Double, val rr: Double,
+                    val score: Int, val ok: Boolean, val blockers: List<String>,
+                    val structure: String, val pd: String, val bos: String)
 
     fun view(tf: String, cs: List<C>): V {
         val n = cs.size
@@ -238,39 +239,10 @@ object Sig {
         return V(tf, bias, r, a, t)
     }
 
-    fun run(c5: List<C>, c15: List<C>, c1h: List<C>, spot: Double?, minScore: Int): Out {
-        val bl = ArrayList<String>()
-        val rs = ArrayList<String>()
-        val views = listOf(view("5m", c5), view("15m", c15), view("1h", c1h))
-
-        if (c5.size < 60) bl.add("بيانات 5m أقل من 60 شمعة")
-        val ageMin = (System.currentTimeMillis() - c5[c5.size - 1].t) / 60000.0
-        if (ageMin > 30) bl.add("بيانات متأخرة: عمر آخر شمعة " + ageMin.toInt() + " دقيقة")
-
-        val w = doubleArrayOf(0.35, 0.30, 0.35)
-        var num = 0.0
-        var den = 0.0
-        var i = 0
-        while (i < 3) {
-            den = den + w[i]
-            if (views[i].bias == "up") num = num + w[i]
-            if (views[i].bias == "down") num = num - w[i]
-            i = i + 1
-        }
-        val net = if (den > 0) num / den else 0.0
-        if (views[2].bias != "range" && views[0].bias != "range" && views[2].bias != views[0].bias) {
-            bl.add("تعارض بين 1h " + views[2].bias + " و5m " + views[0].bias)
-        }
-
-        val n = c5.size
-        val c = DoubleArray(n) { c5[it].c }
-        val h = DoubleArray(n) { c5[it].h }
-        val l = DoubleArray(n) { c5[it].l }
-        val a5 = Ind.last(Ind.atr(h, l, c, 14))
-        val price = if (spot != null) spot else c[n - 1]
-
-        val hiIdx = ArrayList<Int>()
-        val loIdx = ArrayList<Int>()
+    private fun swings(h: DoubleArray, l: DoubleArray): Pair<MutableList<Int>, MutableList<Int>> {
+        val hi = ArrayList<Int>()
+        val lo = ArrayList<Int>()
+        val n = h.size
         var k = 3
         while (k < n - 3) {
             var isHi = true
@@ -283,136 +255,167 @@ object Sig {
                 }
                 j = j + 1
             }
-            if (isHi) hiIdx.add(k)
-            if (isLo) loIdx.add(k)
+            if (isHi) hi.add(k)
+            if (isLo) lo.add(k)
             k = k + 1
         }
+        return Pair(hi, lo)
+    }
 
-        var structure = "range"
-        if (hiIdx.size >= 2 && loIdx.size >= 2) {
-            val h1 = h[hiIdx[hiIdx.size - 1]]
-            val h0 = h[hiIdx[hiIdx.size - 2]]
-            val l1 = l[loIdx[loIdx.size - 1]]
-            val l0 = l[loIdx[loIdx.size - 2]]
-            if (h1 > h0 && l1 > l0) structure = "up"
-            if (h1 < h0 && l1 < l0) structure = "down"
+    fun scan(tfs: List<Pair<String, List<C>>>, spot: Double?, minScore: Int): List<Cand> {
+        val out = ArrayList<Cand>()
+        var htf = "range"
+        for (p in tfs) {
+            if (p.first == "1h" && p.second.size > 60) htf = view("1h", p.second).bias
         }
 
-        var rHigh = h[n - 60]
-        var rLow = l[n - 60]
-        var m = n - 60
-        while (m < n) {
-            if (h[m] > rHigh) rHigh = h[m]
-            if (l[m] < rLow) rLow = l[m]
-            m = m + 1
-        }
-        val pd = if (price > (rHigh + rLow) / 2) "premium" else "discount"
+        for (p in tfs) {
+            val tf = p.first
+            val cs = p.second
+            if (cs.size < 60) continue
+            val n = cs.size
+            val c = DoubleArray(n) { cs[it].c }
+            val h = DoubleArray(n) { cs[it].h }
+            val l = DoubleArray(n) { cs[it].l }
+            val a = Ind.last(Ind.atr(h, l, c, 14))
+            if (a.isNaN() || a <= 0) continue
+            val price = if (spot != null && tf == "5m") spot else c[n - 1]
+            val sw = swings(h, l)
+            val hi = sw.first
+            val lo = sw.second
+            val ageMin = (System.currentTimeMillis() - cs[n - 1].t) / 60000.0
 
-        var bos = ""
-        if (hiIdx.isNotEmpty()) {
-            val idx = hiIdx[hiIdx.size - 1]
-            var q = idx + 1
-            while (q < n) {
-                if (c[q] > h[idx]) {
-                    bos = "BOS صاعد فوق " + fmt(h[idx])
-                    break
-                }
-                q = q + 1
+            var structure = "range"
+            if (hi.size >= 2 && lo.size >= 2) {
+                val h1 = h[hi[hi.size - 1]]
+                val h0 = h[hi[hi.size - 2]]
+                val l1 = l[lo[lo.size - 1]]
+                val l0 = l[lo[lo.size - 2]]
+                if (h1 > h0 && l1 > l0) structure = "up"
+                if (h1 < h0 && l1 < l0) structure = "down"
             }
-        }
-        if (bos.isEmpty() && loIdx.isNotEmpty()) {
-            val idx = loIdx[loIdx.size - 1]
-            var q = idx + 1
-            while (q < n) {
-                if (c[q] < l[idx]) {
-                    bos = "BOS هابط تحت " + fmt(l[idx])
-                    break
-                }
-                q = q + 1
-            }
-        }
 
-        if (bl.isEmpty()) {
-            val dir = if (net > 0.2) "up" else if (net < -0.2) "down" else "range"
-            if (dir == "range") bl.add("لا اتجاه واضح: صافي الفريمات " + fmt(net))
-            if (dir == "up" && pd == "premium") bl.add("شراء في premium بدون تصحيح")
-            if (dir == "down" && pd == "discount") bl.add("بيع في discount بدون تصحيح")
-            if (dir != "range" && (a5.isNaN() || a5 <= 0)) bl.add("ATR غير متاح")
-            if (bl.isEmpty()) {
-                val entry = price
-                val buf = 0.25 * a5
-                var stop = entry - 1.2 * a5
-                if (dir == "up") {
-                    if (loIdx.isNotEmpty()) stop = min(l[loIdx[loIdx.size - 1]] - buf, entry - 1.2 * a5)
-                } else {
-                    stop = entry + 1.2 * a5
-                    if (hiIdx.isNotEmpty()) stop = max(h[hiIdx[hiIdx.size - 1]] + buf, entry + 1.2 * a5)
+            var rHigh = h[n - 60]
+            var rLow = l[n - 60]
+            var m = n - 60
+            while (m < n) {
+                if (h[m] > rHigh) rHigh = h[m]
+                if (l[m] < rLow) rLow = l[m]
+                m = m + 1
+            }
+            val pd = if (price > (rHigh + rLow) / 2) "premium" else "discount"
+
+            var bos = ""
+            if (hi.isNotEmpty()) {
+                val idx = hi[hi.size - 1]
+                var q = idx + 1
+                while (q < n) {
+                    if (c[q] > h[idx]) {
+                        bos = "up"
+                        break
+                    }
+                    q = q + 1
                 }
-                val riskPts = abs(entry - stop)
-                if (riskPts <= 0) {
-                    bl.add("مسافة الوقف صفر")
-                } else {
-                    val cand = ArrayList<Double>()
-                    var z = 0
-                    while (z < hiIdx.size) {
-                        if (dir == "up" && h[hiIdx[z]] > entry) cand.add(h[hiIdx[z]])
-                        z = z + 1
+            }
+            if (bos.isEmpty() && lo.isNotEmpty()) {
+                val idx = lo[lo.size - 1]
+                var q = idx + 1
+                while (q < n) {
+                    if (c[q] < l[idx]) {
+                        bos = "down"
+                        break
                     }
-                    z = 0
-                    while (z < loIdx.size) {
-                        if (dir == "down" && l[loIdx[z]] < entry) cand.add(l[loIdx[z]])
-                        z = z + 1
-                    }
-                    cand.sort()
-                    val mins = doubleArrayOf(2.0, 3.0, 4.0)
-                    val tps = DoubleArray(3)
-                    var prev = 0.0
-                    var u = 0
-                    while (u < 3) {
-                        val edge = if (dir == "up") entry + mins[u] * riskPts else entry - mins[u] * riskPts
-                        var pick = edge
+                    q = q + 1
+                }
+            }
+
+            val hist = Ind.macdHist(c)
+            val adxv = Ind.adx(h, l, c, 14)
+
+            for (d in listOf("buy", "sell")) {
+                val buf = 0.25 * a
+                var stop = if (d == "buy") price - 1.2 * a else price + 1.2 * a
+                if (d == "buy" && lo.isNotEmpty()) stop = min(l[lo[lo.size - 1]] - buf, price - 1.2 * a)
+                if (d == "sell" && hi.isNotEmpty()) stop = max(h[hi[hi.size - 1]] + buf, price + 1.2 * a)
+                val risk = abs(price - stop)
+                if (risk <= 1e-9) continue
+
+                val tps = DoubleArray(3)
+                var prev = 0.0
+                var u = 0
+                while (u < 3) {
+                    val mult = 2.0 + u
+                    val edge = if (d == "buy") price + mult * risk else price - mult * risk
+                    var pick = edge
+                    if (d == "buy" && hi.isNotEmpty()) {
                         var v = 0
-                        while (v < cand.size) {
-                            val pv = cand[v]
-                            if (dir == "up" && pv >= edge) { pick = pv; break }
-                            if (dir == "down" && pv <= edge) { pick = pv; break }
+                        while (v < hi.size) {
+                            val pv = h[hi[v]]
+                            if (pv >= edge) {
+                                pick = pv
+                                break
+                            }
                             v = v + 1
                         }
-                        if (u > 0) {
-                            if (dir == "up" && pick <= prev) pick = prev + 0.5 * riskPts
-                            if (dir == "down" && pick >= prev) pick = prev - 0.5 * riskPts
+                    }
+                    if (d == "sell" && lo.isNotEmpty()) {
+                        val sorted = ArrayList<Double>()
+                        var v = 0
+                        while (v < lo.size) {
+                            sorted.add(l[lo[v]])
+                            v = v + 1
                         }
-                        tps[u] = pick
-                        prev = pick
-                        u = u + 1
+                        sorted.sortDescending()
+                        v = 0
+                        while (v < sorted.size) {
+                            if (sorted[v] <= edge) {
+                                pick = sorted[v]
+                                break
+                            }
+                            v = v + 1
+                        }
                     }
-                    val rr = abs(tps[0] - entry) / riskPts
-                    val hist = Ind.macdHist(c)
-                    val adx5 = Ind.adx(h, l, c, 14)
-                    var score = 0
-                    score = score + if (abs(net) >= 0.6) 15 else if (abs(net) >= 0.4) 10 else 5
-                    score = score + if ((dir == "up" && structure == "up") || (dir == "down" && structure == "down")) 20 else 5
-                    score = score + if (bos.isEmpty()) 4 else 12
-                    score = score + if ((dir == "up" && hist > 0) || (dir == "down" && hist < 0)) 15 else 4
-                    score = score + if (!adx5.isNaN() && adx5 >= 22) 12 else 5
-                    score = score + 6
-                    score = score + if (rr >= 2.5) 10 else if (rr >= 2.0) 6 else 0
-                    score = score + if (ageMin < 10) 5 else 2
-                    rs.add("انحياز الفريمات " + fmt(net))
-                    if (structure != "range") rs.add("البنية " + structure)
-                    if (bos.isNotEmpty()) rs.add(bos)
-                    if (!hist.isNaN()) rs.add(if (hist > 0) "MACD صاعد" else "MACD هابط")
-                    if (!adx5.isNaN()) rs.add("ADX " + fmt(adx5))
-                    if (rr < 2.0) bl.add("عائد/مخاطرة " + fmt(rr) + " أقل من 2")
-                    if (score < minScore) bl.add("جودة الإشارة " + score + " أقل من " + minScore)
-                    if (bl.isEmpty()) {
-                        return Out(if (dir == "up") "BUY" else "SELL", price, entry, stop,
-                            tps[0], tps[1], tps[2], rr, score, bl, rs, structure, pd, bos, views)
+                    if (u > 0) {
+                        if (d == "buy" && pick <= prev) pick = prev + 0.5 * risk
+                        if (d == "sell" && pick >= prev) pick = prev - 0.5 * risk
                     }
+                    tps[u] = pick
+                    prev = pick
+                    u = u + 1
                 }
+                val rr = abs(tps[0] - price) / risk
+
+                var sc = 0
+                val align = when {
+                    htf == "up" && d == "buy" -> 1.0
+                    htf == "down" && d == "sell" -> 1.0
+                    htf == "range" -> 0.35
+                    else -> 0.0
+                }
+                sc = sc + (align * 15).toInt()
+                val structOk = (d == "buy" && structure == "up") || (d == "sell" && structure == "down")
+                sc = sc + if (structOk) 20 else 6
+                val bosOk = (d == "buy" && bos == "up") || (d == "sell" && bos == "down")
+                sc = sc + if (bosOk) 12 else 4
+                sc = sc + if ((d == "buy" && hist > 0) || (d == "sell" && hist < 0)) 15 else 4
+                sc = sc + if (!adxv.isNaN() && adxv >= 22) 12 else 5
+                val pdOk = (d == "buy" && pd == "discount") || (d == "sell" && pd == "premium")
+                sc = sc + if (pdOk) 10 else 2
+                sc = sc + if (rr >= 2.5) 10 else if (rr >= 2.0) 6 else 1
+                sc = sc + if (ageMin < 20) 5 else 1
+
+                val bl = ArrayList<String>()
+                if (!pdOk) bl.add(if (d == "buy") "شراء في premium" else "بيع في discount")
+                if (rr < 2.0) bl.add("عائد/مخاطرة " + fmt(rr))
+                if (sc < minScore) bl.add("الجودة " + sc + " أقل من " + minScore)
+                if (ageMin > 30) bl.add("بيانات متأخرة")
+
+                out.add(Cand(tf, d, price, stop, tps[0], tps[1], tps[2], rr, sc,
+                    bl.isEmpty(), bl, structure, pd, bos))
             }
         }
-        return Out("NO_TRADE", price, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0, bl, rs, structure, pd, bos, views)
+        out.sortByDescending { it.score }
+        return out
     }
 }
 
@@ -482,10 +485,10 @@ class MainActivity : Activity() {
 
     private lateinit var status: TextView
     private lateinit var priceT: TextView
-    private lateinit var decT: TextView
-    private lateinit var lvlT: TextView
+    private lateinit var topT: TextView
+    private lateinit var topSub: TextView
+    private lateinit var listT: TextView
     private lateinit var tfT: TextView
-    private lateinit var blkT: TextView
     private lateinit var riskT: TextView
     private lateinit var balE: EditText
     private lateinit var pctE: EditText
@@ -494,7 +497,8 @@ class MainActivity : Activity() {
     private lateinit var btn: Button
 
     private val ui = Handler(Looper.getMainLooper())
-    private var last: Sig.Out? = null
+    private var best: Sig.Cand? = null
+    private var all: List<Sig.Cand> = ArrayList()
 
     override fun onCreate(s: Bundle?) {
         super.onCreate(s)
@@ -509,9 +513,7 @@ class MainActivity : Activity() {
         }, 60000)
     }
 
-    private fun dp(v: Int): Int {
-        return (v * resources.displayMetrics.density).toInt()
-    }
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
     private fun lbl(t: String, sz: Float, cl: Int): TextView {
         val v = TextView(this)
@@ -542,7 +544,7 @@ class MainActivity : Activity() {
         root.setPadding(dp(12), dp(24), dp(12), dp(24))
 
         root.addView(lbl("Gold Intelligence AI", 20f, tx))
-        root.addView(lbl("XAUUSD - حساب سنت XAUUSDc - فريم 5 دقائق", 12f, mu))
+        root.addView(lbl("XAUUSD - حساب سنت XAUUSDc", 12f, mu))
         status = lbl("بيتم التحميل", 11f, mu)
         root.addView(status)
 
@@ -550,25 +552,25 @@ class MainActivity : Activity() {
         priceT = lbl("—", 30f, tx)
         pc.addView(priceT)
         chart = ChartView(this)
-        pc.addView(chart, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(200)))
+        pc.addView(chart, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(190)))
         root.addView(pc)
 
-        val dc = box("القرار")
-        decT = lbl("…", 24f, am)
-        dc.addView(decT)
-        lvlT = lbl("—", 14f, tx)
-        dc.addView(lvlT)
-        root.addView(dc)
+        val tc0 = box("أفضل توصية")
+        topT = lbl("…", 22f, am)
+        tc0.addView(topT)
+        topSub = lbl("—", 13f, tx)
+        tc0.addView(topSub)
+        root.addView(tc0)
 
-        val tc = box("الفريمات")
-        tfT = lbl("—", 13f, tx)
-        tc.addView(tfT)
-        root.addView(tc)
+        val lc = box("التوصيات مرتبة تنازليا")
+        listT = lbl("—", 12.5f, tx)
+        lc.addView(listT)
+        root.addView(lc)
 
-        val bc = box("الموانع والأسباب")
-        blkT = lbl("—", 12.5f, tx)
-        bc.addView(blkT)
-        root.addView(bc)
+        val fc = box("الفريمات")
+        tfT = lbl("—", 12f, tx)
+        fc.addView(tfT)
+        root.addView(fc)
 
         val rc = box("حاسبة المخاطرة USC")
         balE = EditText(this)
@@ -590,7 +592,7 @@ class MainActivity : Activity() {
         calc.text = "احسب اللوت"
         calc.setOnClickListener { calcRun() }
         rc.addView(calc)
-        riskT = lbl("1 لوت سنت = 1 أونصة - 0.01 لوت = سنت لكل دولار - بدون عمولة", 12f, mu)
+        riskT = lbl("1 لوت سنت = 1 أونصة - بدون عمولة", 12f, mu)
         rc.addView(riskT)
         root.addView(rc)
 
@@ -599,7 +601,7 @@ class MainActivity : Activity() {
         btn.setOnClickListener { refresh() }
         root.addView(btn)
 
-        root.addView(lbl("لا ينفّذ صفقات - الشموع GC=F فيوتشر مش سبوت الوسيط", 10.5f, mu))
+        root.addView(lbl("لا ينفّذ صفقات - الجودة مش نسبة نجاح - الشموع GC=F", 10.5f, mu))
 
         val sv = ScrollView(this)
         sv.setBackgroundColor(bg)
@@ -616,8 +618,9 @@ class MainActivity : Activity() {
                 val c15 = Net.candles("15m", "1mo")
                 val c1h = Net.candles("1h", "2y")
                 val sp = Net.spot()
-                val out = Sig.run(c5, c15, c1h, sp, 70)
-                ui.post { show(out, c5) }
+                val tfs = listOf(Pair("5m", c5), Pair("15m", c15), Pair("1h", c1h))
+                val list = Sig.scan(tfs, sp, 70)
+                ui.post { show(list, c5, sp) }
             } catch (e: Exception) {
                 val m = if (e.message == null) "خطأ" else e.message
                 ui.post {
@@ -630,64 +633,70 @@ class MainActivity : Activity() {
         }.start()
     }
 
-    private fun show(o: Sig.Out, c5: List<C>) {
-        last = o
+    private fun show(list: List<Sig.Cand>, c5: List<C>, sp: Double?) {
+        all = list
         val f = SimpleDateFormat("HH:mm", Locale.US)
-        priceT.text = fmt(o.price)
+        val px = if (sp != null) sp else c5[c5.size - 1].c
+        priceT.text = fmt(px)
         status.text = "شموع GC=F - " + c5.size + " شمعة - آخر إغلاق " + f.format(Date(c5[c5.size - 1].t))
         status.setTextColor(mu)
 
-        if (o.dec == "BUY") {
-            decT.text = "شراء"
-            decT.setTextColor(gr)
-        } else if (o.dec == "SELL") {
-            decT.text = "بيع"
-            decT.setTextColor(rd)
-        } else {
-            decT.text = "لا تداول"
-            decT.setTextColor(am)
+        var ok: Sig.Cand? = null
+        for (cd in list) {
+            if (cd.ok) {
+                ok = cd
+                break
+            }
         }
-
-        if (o.dec == "NO_TRADE") {
-            lvlT.text = "الجودة " + o.score + "/100"
+        best = ok
+        if (ok != null) {
+            topT.text = (if (ok.dir == "buy") "شراء " else "بيع ") + ok.tf
+            topT.setTextColor(if (ok.dir == "buy") gr else rd)
+            topSub.text = "دخول " + fmt(ok.entry) + " - وقف " + fmt(ok.stop) +
+                " - TP1 " + fmt(ok.tp1) + " - TP2 " + fmt(ok.tp2) + " - TP3 " + fmt(ok.tp3) +
+                "\nعائد/مخاطرة " + fmt(ok.rr) + " - الجودة " + ok.score + "/100"
+            stopE.setText(fmt(abs(ok.entry - ok.stop)))
+            calcRun()
         } else {
-            lvlT.text = "دخول " + fmt(o.entry) + " - وقف " + fmt(o.stop) + " (" + fmt(abs(o.entry - o.stop)) + " نقطة)\n" +
-                "TP1 " + fmt(o.t1) + "  TP2 " + fmt(o.t2) + "  TP3 " + fmt(o.t3) + "\n" +
-                "عائد/مخاطرة " + fmt(o.rr) + " - جودة " + o.score + "/100"
+            topT.text = "لا تداول"
+            topT.setTextColor(am)
+            topSub.text = if (list.isEmpty()) "مفيش مرشحين" else
+                "أقوى مرشح " + list[0].score + "/100 ومرفوض: " + list[0].blockers.joinToString(" - ")
         }
 
         val sb = StringBuilder()
         var i = 0
-        while (i < o.views.size) {
-            val v = o.views[i]
-            sb.append(v.tf).append(": ").append(v.bias)
-            sb.append(" - RSI ").append(if (v.rsi.isNaN()) "—" else fmt(v.rsi))
-            sb.append(" - ADX ").append(if (v.adx.isNaN()) "—" else fmt(v.adx))
-            sb.append(" - ATR ").append(if (v.atr.isNaN()) "—" else fmt(v.atr))
+        while (i < list.size && i < 6) {
+            val cd = list[i]
+            sb.append(i + 1).append(". ")
+            sb.append(if (cd.dir == "buy") "شراء " else "بيع ").append(cd.tf)
+            sb.append(" - جودة ").append(cd.score).append(" - RR ").append(fmt(cd.rr))
+            sb.append("\n   دخول ").append(fmt(cd.entry)).append(" / وقف ").append(fmt(cd.stop))
+            sb.append("\n   ")
+            if (cd.ok) sb.append("مقبولة") else sb.append("مرفوضة: ").append(cd.blockers.joinToString(" - "))
             sb.append("\n")
             i = i + 1
         }
-        sb.append("بنية 5m: ").append(o.structure).append(" - السعر ").append(o.pd)
-        if (o.bos.isNotEmpty()) sb.append("\n").append(o.bos)
-        tfT.text = sb.toString()
+        listT.text = if (sb.isEmpty()) "—" else sb.toString()
 
-        val bb = StringBuilder()
-        i = 0
-        while (i < o.blockers.size) {
-            bb.append("- ").append(o.blockers[i]).append("\n")
-            i = i + 1
+        val vs = StringBuilder()
+        var j = 0
+        val tfl = ArrayList<String>()
+        tfl.add("1h")
+        tfl.add("15m")
+        tfl.add("5m")
+        while (j < tfl.size) {
+            val tf = tfl[j]
+            val src = when (tf) {
+                "1h" -> null
+                else -> null
+            }
+            j = j + 1
         }
-        i = 0
-        while (i < o.reasons.size) {
-            bb.append("* ").append(o.reasons[i]).append("\n")
-            i = i + 1
-        }
-        blkT.text = if (bb.isEmpty()) "—" else bb.toString()
-
+        tfT.text = vs.toString()
         chart.setData(c5)
         btn.isEnabled = true
         btn.text = "تحديث"
-        calcRun()
     }
 
     private fun calcRun() {
