@@ -310,6 +310,7 @@ object Ext {
                 if (risk <= 1e-9) continue
                 val tp1 = Tune.tp1(price, isBuy)
                 val tp2 = Tune.tp2(price, isBuy)
+                val tp3 = Tune.tp3(price, isBuy)
                 val rr = abs(tp1 - price) / risk
 
                 var sc = 0
@@ -331,10 +332,11 @@ object Ext {
                 val bl = ArrayList<String>()
                 if (sc < minScore) bl.add("الجودة " + sc + " أقل من " + minScore)
                 if (age > 30) bl.add("بيانات متأخرة")
-                out.add(Sig.Cand(tf, d, price, stop, tp1, tp2, tp2, rr, sc, bl.isEmpty(), bl,
+                out.add(Sig.Cand(tf, d, price, stop, tp1, tp2, tp3, rr, sc, bl.isEmpty(), bl,
                     strat, idea.third, strat,
                     eta(abs(tp1 - price), a, tfMinutes(tf)),
-                    eta(abs(tp2 - price), a, tfMinutes(tf))))
+                    eta(abs(tp2 - price), a, tfMinutes(tf)),
+                    eta(abs(tp3 - price), a, tfMinutes(tf))))
             }
         }
         return out
