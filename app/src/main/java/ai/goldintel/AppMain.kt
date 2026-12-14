@@ -407,6 +407,8 @@ class MainActivity : Activity() {
     private lateinit var listT: TextView
     private lateinit var tfT: TextView
     private lateinit var diagT: TextView
+    private lateinit var btT: TextView
+    private lateinit var ctxT: TextView
     private lateinit var riskT: TextView
     private lateinit var balE: EditText
     private lateinit var pctE: EditText
@@ -471,7 +473,7 @@ class MainActivity : Activity() {
         root.setBackgroundColor(bg)
         root.setPadding(dp(12), dp(24), dp(12), dp(24))
 
-        root.addView(lbl("Gold Intelligence AI 1.6", 20f, tx))
+        root.addView(lbl("Gold Intelligence AI 2.0", 20f, tx))
         root.addView(lbl("XAUUSD - حساب سنت - هدفين " + Tune.TP1_LABEL + " و" + Tune.TP2_LABEL, 12f, mu))
         status = lbl("بيتم التحميل", 11f, mu)
         root.addView(status)
@@ -517,10 +519,20 @@ class MainActivity : Activity() {
         tc0.addView(topSub)
         root.addView(tc0)
 
+        val cc = box("سياق السوق - الدولار والعائد")
+        ctxT = lbl("—", 12f, tx)
+        cc.addView(ctxT)
+        root.addView(cc)
+
         val lc = box("التوصيات مرتبة تنازليا")
         listT = lbl("—", 12.5f, tx)
         lc.addView(listT)
         root.addView(lc)
+
+        val bc = box("السجل التاريخي للقاعدة - مش وعد")
+        btT = lbl("—", 12f, tx)
+        bc.addView(btT)
+        root.addView(bc)
 
         val fc = box("المؤشرات - قارنها بـ MT5")
         tfT = lbl("—", 12f, tx)
@@ -584,7 +596,9 @@ class MainActivity : Activity() {
                 all.addAll(Ext.strategies(tfs, sp, Tune.MIN_SCORE))
                 all.sortByDescending { it.score }
                 val diag = Ext.diag(c5, c15, c1h)
-                ui.post { show(all, c5, sp, diag) }
+                val bt = Bt.run(c5)
+                val ctx = Ctx.read()
+                ui.post { show(all, c5, sp, diag, bt, ctx) }
             } catch (e: Exception) {
                 val m = e.message ?: "خطأ"
                 ui.post {
@@ -597,7 +611,8 @@ class MainActivity : Activity() {
         }.start()
     }
 
-    private fun show(list: List<Sig.Cand>, c5: List<C>, sp: Double?, diag: String) {
+    private fun show(list: List<Sig.Cand>, c5: List<C>, sp: Double?, diag: String,
+                     bt: Bt.Stats, ctx: List<Ctx.Trend>) {
         val f = SimpleDateFormat("HH:mm:ss", Locale.US)
         val px = if (sp != null) sp else c5[c5.size - 1].c
         priceT.text = fmt(px)
@@ -605,6 +620,18 @@ class MainActivity : Activity() {
         status.text = "آخر تحديث " + f.format(Date(System.currentTimeMillis())) +
             " - عمر آخر شمعة " + ageSec + " ثانية - " + c5.size + " شمعة 5m"
         status.setTextColor(mu)
+
+        ctxT.text = Ctx.text(ctx)
+
+        if (bt.n == 0) {
+            btT.text = "مفيش عينة كفاية على البيانات المتاحة"
+        } else {
+            btT.text = "صفقات: " + bt.n + " على " + c5.size + " شمعة 5m\n" +
+                "TP1 قبل الوقف: " + fmt(bt.tp1Pct) + "%  (" + bt.tp1First + ")\n" +
+                "TP2 قبل الوقف: " + fmt(bt.tp2Pct) + "%  (" + bt.tp2First + ")\n" +
+                "الوقف أول: " + fmt(bt.slPct) + "%  (" + bt.slFirst + ")\n" +
+                "متوسط R للصفقة: " + fmt(bt.avgR)
+        }
 
         var ok: Sig.Cand? = null
         for (cd in list) {
