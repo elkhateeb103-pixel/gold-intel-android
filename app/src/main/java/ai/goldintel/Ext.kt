@@ -4,9 +4,6 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
-/** Extra analytics: oscillators, bands, volume tools, fib, zones, and four
- *  independent strategies. Every number is computed here; nothing is fetched
- *  from an external indicator service and nothing is filled in when missing. */
 object Ext {
 
     data class Bands(val upper: Double, val mid: Double, val lower: Double, val width: Double)
@@ -208,10 +205,6 @@ object Ext {
 
     private fun nz(v: Double): String = if (v.isNaN()) "—" else fmt(v)
 
-    /** Minutes to travel `distance` at the pair's own pace.
-     *  A 5m bar typically carries about 0.6 x ATR of net movement here, so the
-     *  centre estimate is distance / (0.6 x ATR) bars; the range is +/- 50%.
-     *  It is an estimate, labelled as one; it is not a promise. */
     fun eta(distance: Double, atr: Double, tfMinutes: Int): String {
         if (atr.isNaN() || atr <= 0 || distance <= 0) return "غير متاح"
         val bars = distance / (0.6 * atr)
@@ -308,26 +301,27 @@ object Ext {
             for (idea in ideas) {
                 val strat = idea.first
                 val d = idea.second
+                val isBuy = d == "buy"
                 val buf = 0.25 * a
-                var stop = if (d == "buy") price - 1.2 * a else price + 1.2 * a
-                if (d == "buy") stop = min(stop, lo - buf)
-                if (d == "sell") stop = max(stop, hi + buf)
+                var stop = if (isBuy) price - Tune.STOP_ATR * a else price + Tune.STOP_ATR * a
+                if (isBuy) stop = min(stop, lo - buf)
+                if (!isBuy) stop = max(stop, hi + buf)
                 val risk = abs(price - stop)
                 if (risk <= 1e-9) continue
-                val tp1 = if (d == "buy") price * 1.01 else price * 0.99
-                val tp2 = if (d == "buy") price * 1.02 else price * 0.98
+                val tp1 = Tune.tp1(price, isBuy)
+                val tp2 = Tune.tp2(price, isBuy)
                 val rr = abs(tp1 - price) / risk
 
                 var sc = 0
                 sc = sc + when {
-                    htfBias == "up" && d == "buy" -> 15
-                    htfBias == "down" && d == "sell" -> 15
+                    htfBias == "up" && isBuy -> 15
+                    htfBias == "down" && !isBuy -> 15
                     htfBias == "range" -> 5
                     else -> 0
                 }
-                sc = sc + if ((d == "buy" && !premium) || (d == "sell" && premium)) 15 else 3
-                sc = sc + if (!rsi.isNaN() && ((d == "buy" && rsi < 55) || (d == "sell" && rsi > 45))) 12 else 4
-                sc = sc + if ((d == "buy" && hist > 0) || (d == "sell" && hist < 0)) 12 else 4
+                sc = sc + if ((isBuy && !premium) || (!isBuy && premium)) 15 else 3
+                sc = sc + if (!rsi.isNaN() && ((isBuy && rsi < 55) || (!isBuy && rsi > 45))) 12 else 4
+                sc = sc + if ((isBuy && hist > 0) || (!isBuy && hist < 0)) 12 else 4
                 sc = sc + if (!adxv.isNaN() && adxv >= 22) 10 else 5
                 sc = sc + if (strat.contains("اختراق")) 12 else if (strat.contains("اختلاس")) 10 else 8
                 sc = sc + if (tf == "5m") 8 else if (tf == "15m") 10 else 12
