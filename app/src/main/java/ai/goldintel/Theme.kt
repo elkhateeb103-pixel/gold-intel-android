@@ -1,6 +1,7 @@
 package ai.goldintel
 
 import android.content.Context
+import android.content.res.Resources
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -26,12 +27,25 @@ object Th {
     fun dp(c: Context, v: Int): Int =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), c.resources.displayMetrics).toInt()
 
+    private fun dpSys(v: Int): Int =
+        (v * Resources.getSystem().displayMetrics.density).toInt()
+
     fun round(fill: Int, edge: Int, radiusDp: Int, c: Context): GradientDrawable {
         val d = GradientDrawable()
         d.shape = GradientDrawable.RECTANGLE
         d.cornerRadius = dp(c, radiusDp).toFloat()
         d.setColor(fill)
         if (edge != 0) d.setStroke(dp(c, 1), edge)
+        return d
+    }
+
+    /** Same surface without a Context, for views built inside an Activity. */
+    fun round(fill: Int, edge: Int, radiusDp: Int): GradientDrawable {
+        val d = GradientDrawable()
+        d.shape = GradientDrawable.RECTANGLE
+        d.cornerRadius = dpSys(radiusDp).toFloat()
+        d.setColor(fill)
+        if (edge != 0) d.setStroke(dpSys(1), edge)
         return d
     }
 
@@ -44,39 +58,6 @@ object Th {
         if (bold) v.setTypeface(Typeface.DEFAULT_BOLD)
         return v
     }
-
-    /** Card with an accent bar and a small caption on top. */
-    fun card(c: Context, caption: String): LinearLayout {
-        val wrap = LinearLayout(c)
-        wrap.orientation = LinearLayout.VERTICAL
-        val lp = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-        lp.topMargin = dp(c, 10)
-        wrap.layoutParams = lp
-
-        val body = LinearLayout(c)
-        body.orientation = LinearLayout.VERTICAL
-        body.background = round(CARD, CARD_EDGE, 18, c)
-        body.setPadding(dp(c, 16), dp(c, 14), dp(c, 16), dp(c, 14))
-
-        val head = LinearLayout(c)
-        head.orientation = LinearLayout.HORIZONTAL
-        head.gravity = Gravity.CENTER_VERTICAL
-
-        val bar = View(c)
-        bar.setBackgroundColor(ACC)
-        head.addView(bar, LinearLayout.LayoutParams(dp(c, 3), dp(c, 14)))
-
-        val cap = text(c, caption, 11f, MU)
-        cap.setPadding(dp(c, 8), 0, 0, 0)
-        head.addView(cap)
-
-        body.addView(head)
-        wrap.addView(body)
-        return wrap
-    }
-
-    fun content(card: LinearLayout): LinearLayout = card.getChildAt(0) as LinearLayout
 
     fun action(c: Context, label: String, accent: Boolean = false): Button {
         val b = Button(c)
