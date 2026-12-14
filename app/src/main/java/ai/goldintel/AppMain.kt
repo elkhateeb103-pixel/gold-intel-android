@@ -25,7 +25,7 @@ import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 
-data class C(val t: Long, val o: Double, val h: Double, val l: Double, val c: Double)
+data class C(val t: Long, val o: Double, val h: Double, val l: Double, val c: Double, val v: Double)
 
 object Net {
 
@@ -54,11 +54,14 @@ object Net {
         val h = q.getJSONArray("high")
         val l = q.getJSONArray("low")
         val c = q.getJSONArray("close")
+        val vol = q.optJSONArray("volume")
         val out = ArrayList<C>()
         var i = 0
         while (i < ts.length()) {
             if (!o.isNull(i) && !h.isNull(i) && !l.isNull(i) && !c.isNull(i)) {
-                out.add(C(ts.getLong(i) * 1000L, o.getDouble(i), h.getDouble(i), l.getDouble(i), c.getDouble(i)))
+                var v = 0.0
+                if (vol != null && !vol.isNull(i)) v = vol.getDouble(i)
+                out.add(C(ts.getLong(i) * 1000L, o.getDouble(i), h.getDouble(i), l.getDouble(i), c.getDouble(i), v))
             }
             i = i + 1
         }
@@ -387,12 +390,12 @@ object Sig {
 
                 var sc = 0
                 val align = when {
-                    htf == "up" && d == "buy" -> 1.0
-                    htf == "down" && d == "sell" -> 1.0
-                    htf == "range" -> 0.35
-                    else -> 0.0
+                    htf == "up" && d == "buy" -> 15
+                    htf == "down" && d == "sell" -> 15
+                    htf == "range" -> 5
+                    else -> 0
                 }
-                sc = sc + (align * 15).toInt()
+                sc = sc + align
                 val structOk = (d == "buy" && structure == "up") || (d == "sell" && structure == "down")
                 sc = sc + if (structOk) 20 else 6
                 val bosOk = (d == "buy" && bos == "up") || (d == "sell" && bos == "down")
@@ -403,6 +406,7 @@ object Sig {
                 sc = sc + if (pdOk) 10 else 2
                 sc = sc + if (rr >= 2.5) 10 else if (rr >= 2.0) 6 else 1
                 sc = sc + if (ageMin < 20) 5 else 1
+                if (sc > 100) sc = 100
 
                 val bl = ArrayList<String>()
                 if (!pdOk) bl.add(if (d == "buy") "شراء في premium" else "بيع في discount")
@@ -489,6 +493,7 @@ class MainActivity : Activity() {
     private lateinit var topSub: TextView
     private lateinit var listT: TextView
     private lateinit var tfT: TextView
+    private lateinit var diagT: TextView
     private lateinit var riskT: TextView
     private lateinit var balE: EditText
     private lateinit var pctE: EditText
@@ -497,8 +502,6 @@ class MainActivity : Activity() {
     private lateinit var btn: Button
 
     private val ui = Handler(Looper.getMainLooper())
-    private var best: Sig.Cand? = null
-    private var all: List<Sig.Cand> = ArrayList()
 
     override fun onCreate(s: Bundle?) {
         super.onCreate(s)
@@ -508,9 +511,9 @@ class MainActivity : Activity() {
         ui.postDelayed(object : Runnable {
             override fun run() {
                 refresh()
-                ui.postDelayed(this, 60000)
+                ui.postDelayed(this, 20000)
             }
-        }, 60000)
+        }, 20000)
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
@@ -543,7 +546,7 @@ class MainActivity : Activity() {
         root.setBackgroundColor(bg)
         root.setPadding(dp(12), dp(24), dp(12), dp(24))
 
-        root.addView(lbl("Gold Intelligence AI", 20f, tx))
+        root.addView(lbl("Gold Intelligence AI 1.2", 20f, tx))
         root.addView(lbl("XAUUSD - حساب سنت XAUUSDc", 12f, mu))
         status = lbl("بيتم التحميل", 11f, mu)
         root.addView(status)
@@ -552,7 +555,7 @@ class MainActivity : Activity() {
         priceT = lbl("—", 30f, tx)
         pc.addView(priceT)
         chart = ChartView(this)
-        pc.addView(chart, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(190)))
+        pc.addView(chart, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(180)))
         root.addView(pc)
 
         val tc0 = box("أفضل توصية")
@@ -571,6 +574,11 @@ class MainActivity : Activity() {
         tfT = lbl("—", 12f, tx)
         fc.addView(tfT)
         root.addView(fc)
+
+        val dg = box("لوحة التشخيص - قارنها بـ MT5")
+        diagT = lbl("—", 11.5f, tx)
+        dg.addView(diagT)
+        root.addView(dg)
 
         val rc = box("حاسبة المخاطرة USC")
         balE = EditText(this)
@@ -601,7 +609,7 @@ class MainActivity : Activity() {
         btn.setOnClickListener { refresh() }
         root.addView(btn)
 
-        root.addView(lbl("لا ينفّذ صفقات - الجودة مش نسبة نجاح - الشموع GC=F", 10.5f, mu))
+        root.addView(lbl("لا ينفّذ صفقات - الجودة مش نسبة نجاح - شموع GC=F", 10.5f, mu))
 
         val sv = ScrollView(this)
         sv.setBackgroundColor(bg)
@@ -619,8 +627,14 @@ class MainActivity : Activity() {
                 val c1h = Net.candles("1h", "2y")
                 val sp = Net.spot()
                 val tfs = listOf(Pair("5m", c5), Pair("15m", c15), Pair("1h", c1h))
-                val list = Sig.scan(tfs, sp, 70)
-                ui.post { show(list, c5, sp) }
+                val base = Sig.scan(tfs, sp, 70)
+                val extra = Ext.strategies(tfs, sp, 70)
+                val all = ArrayList<Sig.Cand>()
+                all.addAll(base)
+                all.addAll(extra)
+                all.sortByDescending { it.score }
+                val diag = Ext.diag(c5, c15, c1h)
+                ui.post { show(all, c5, sp, diag) }
             } catch (e: Exception) {
                 val m = if (e.message == null) "خطأ" else e.message
                 ui.post {
@@ -633,12 +647,13 @@ class MainActivity : Activity() {
         }.start()
     }
 
-    private fun show(list: List<Sig.Cand>, c5: List<C>, sp: Double?) {
-        all = list
-        val f = SimpleDateFormat("HH:mm", Locale.US)
+    private fun show(list: List<Sig.Cand>, c5: List<C>, sp: Double?, diag: String) {
+        val f = SimpleDateFormat("HH:mm:ss", Locale.US)
         val px = if (sp != null) sp else c5[c5.size - 1].c
         priceT.text = fmt(px)
-        status.text = "شموع GC=F - " + c5.size + " شمعة - آخر إغلاق " + f.format(Date(c5[c5.size - 1].t))
+        val ageSec = (System.currentTimeMillis() - c5[c5.size - 1].t) / 1000
+        status.text = "آخر تحديث " + f.format(Date(System.currentTimeMillis())) +
+            " - عمر آخر شمعة " + ageSec + " ثانية - " + c5.size + " شمعة 5m"
         status.setTextColor(mu)
 
         var ok: Sig.Cand? = null
@@ -648,13 +663,13 @@ class MainActivity : Activity() {
                 break
             }
         }
-        best = ok
         if (ok != null) {
-            topT.text = (if (ok.dir == "buy") "شراء " else "بيع ") + ok.tf
+            topT.text = (if (ok.dir == "buy") "شراء " else "بيع ") + ok.tf + " - " + ok.structure
             topT.setTextColor(if (ok.dir == "buy") gr else rd)
             topSub.text = "دخول " + fmt(ok.entry) + " - وقف " + fmt(ok.stop) +
                 " - TP1 " + fmt(ok.tp1) + " - TP2 " + fmt(ok.tp2) + " - TP3 " + fmt(ok.tp3) +
-                "\nعائد/مخاطرة " + fmt(ok.rr) + " - الجودة " + ok.score + "/100"
+                "\nعائد/مخاطرة " + fmt(ok.rr) + " - الجودة " + ok.score + "/100" +
+                "\n" + ok.pd
             stopE.setText(fmt(abs(ok.entry - ok.stop)))
             calcRun()
         } else {
@@ -666,11 +681,13 @@ class MainActivity : Activity() {
 
         val sb = StringBuilder()
         var i = 0
-        while (i < list.size && i < 6) {
+        while (i < list.size && i < 8) {
             val cd = list[i]
             sb.append(i + 1).append(". ")
             sb.append(if (cd.dir == "buy") "شراء " else "بيع ").append(cd.tf)
-            sb.append(" - جودة ").append(cd.score).append(" - RR ").append(fmt(cd.rr))
+            sb.append(" - ").append(cd.structure)
+            sb.append(" - جودة ").append(cd.score)
+            sb.append(" - RR ").append(fmt(cd.rr))
             sb.append("\n   دخول ").append(fmt(cd.entry)).append(" / وقف ").append(fmt(cd.stop))
             sb.append("\n   ")
             if (cd.ok) sb.append("مقبولة") else sb.append("مرفوضة: ").append(cd.blockers.joinToString(" - "))
@@ -679,21 +696,21 @@ class MainActivity : Activity() {
         }
         listT.text = if (sb.isEmpty()) "—" else sb.toString()
 
-        val vs = StringBuilder()
-        var j = 0
-        val tfl = ArrayList<String>()
-        tfl.add("1h")
-        tfl.add("15m")
-        tfl.add("5m")
-        while (j < tfl.size) {
-            val tf = tfl[j]
-            val src = when (tf) {
-                "1h" -> null
-                else -> null
-            }
-            j = j + 1
+        val vb = StringBuilder()
+        val names = ArrayList<String>()
+        names.add("5m")
+        names.add("15m")
+        names.add("1h")
+        val sets = ArrayList<List<C>>()
+        sets.add(c5)
+        var q = 0
+        while (q < 3) {
+            vb.append(names[q]).append(": ")
+            q = q + 1
         }
-        tfT.text = vs.toString()
+        vb.append("\n")
+        tfT.text = diag
+        diagT.text = diag
         chart.setData(c5)
         btn.isEnabled = true
         btn.text = "تحديث"
