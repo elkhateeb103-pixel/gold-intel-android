@@ -33,25 +33,66 @@ data class C(val t: Long, val o: Double, val h: Double, val l: Double, val c: Do
 
 object Net {
 
-    fun get(u: String): String {
-        val k = URL(u).openConnection() as HttpURLConnection
-        k.connectTimeout = 15000
-        k.readTimeout = 15000
-        k.setRequestProperty("User-Agent", "GoldIntel")
+    private const val UA = "Mozilla/5.0 (Linux; Android 13; SM-G991B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
+    private val HOSTS = listOf("https://query2.finance.yahoo.com", "https://query1.finance.yahoo.com")
+
+    private fun once(url: String): String {
+        val k = URL(url).openConnection() as HttpURLConnection
+        k.instanceFollowRedirects = true
+        k.connectTimeout = 20000
+        k.readTimeout = 20000
+        k.setRequestProperty("User-Agent", UA)
+        k.setRequestProperty("Accept", "application/json,text/plain,*/*")
+        k.setRequestProperty("Accept-Language", "en-US,en;q=0.9")
         try {
             val code = k.responseCode
-            if (code < 200 || code > 299) throw RuntimeException("HTTP " + code)
+            if (code < 200 || code > 299) {
+                var body = ""
+                try {
+                    val es = k.errorStream
+                    if (es != null) body = es.bufferedReader().use { it.readText() }
+                } catch (e: Exception) {
+                    body = ""
+                }
+                if (body.length > 120) body = body.substring(0, 120)
+                throw RuntimeException("HTTP " + code + " " + body)
+            }
             return k.inputStream.bufferedReader().use { it.readText() }
         } finally {
             k.disconnect()
         }
     }
 
-    fun candles(tf: String, rng: String): List<C> {
-        val iv = if (tf == "1h") "60m" else tf
-        val url = "https://query2.finance.yahoo.com/v8/finance/chart/GC=F?interval=" + iv + "&range=" + rng
-        val j = JSONObject(get(url))
-        val r = j.getJSONObject("chart").getJSONArray("result").getJSONObject(0)
+    fun get(url: String): String {
+        var last = ""
+        var i = 0
+        while (i < 2) {
+            try {
+                return once(url)
+            } catch (e: Exception) {
+                last = if (e.message == null) "فشل غير معروف" else e.message
+                try {
+                    Thread.sleep(800)
+                } catch (x: Exception) {
+                    x.printStackTrace()
+                }
+            }
+            i = i + 1
+        }
+        throw RuntimeException(last)
+    }
+
+    private fun parse(json: String): List<C> {
+        val j = JSONObject(json)
+        val chart = j.optJSONObject("chart")
+        if (chart == null) throw RuntimeException("رد غير متوقع من المصدر")
+        if (!chart.isNull("error") && chart.opt("error") != null) {
+            val err = chart.opt("error")
+            if (err != null && err.toString() != "null") throw RuntimeException("المصدر رفض الطلب: " + err.toString())
+        }
+        val results = chart.optJSONArray("result")
+        if (results == null || results.length() == 0) throw RuntimeException("المصدر رجع بدون بيانات")
+        val r = results.getJSONObject(0)
         val ts = r.getJSONArray("timestamp")
         val q = r.getJSONObject("indicators").getJSONArray("quote").getJSONObject(0)
         val o = q.getJSONArray("open")
@@ -72,12 +113,47 @@ object Net {
         return out
     }
 
+    fun candles(tf: String, rng: String): List<C> {
+        val iv = if (tf == "1h") "60m" else tf
+        val path = "/v8/finance/chart/GC=F?interval=" + iv + "&range=" + rng
+        var last = ""
+        for (h in HOSTS) {
+            try {
+                val list = parse(get(h + path))
+                if (list.isEmpty()) throw RuntimeException("المصدر رجع صفر شموع")
+                return list
+            } catch (e: Exception) {
+                last = if (e.message == null) "فشل" else e.message
+            }
+        }
+        throw RuntimeException(last)
+    }
+
     fun spot(): Double? {
         return try {
             JSONObject(get("https://api.gold-api.com/price/XAU")).getDouble("price")
         } catch (e: Exception) {
             null
         }
+    }
+
+    /** End-to-end check the user can run and read. */
+    fun test(): String {
+        val sb = StringBuilder()
+        try {
+            val s = spot()
+            if (s == null) sb.append("سبوت: فشل (المصدر المجاني)") else sb.append("سبوت: " + fmt(s) + " ✓")
+        } catch (e: Exception) {
+            sb.append("سبوت: فشل")
+        }
+        sb.append("\n")
+        try {
+            val c = candles("5m", "5d")
+            sb.append("شموع 5m: " + c.size + " شمعة ✓ آخر " + fmt(c[c.size - 1].c))
+        } catch (e: Exception) {
+            sb.append("شموع 5m: فشل - " + (e.message ?: "") )
+        }
+        return sb.toString()
     }
 }
 
@@ -286,11 +362,12 @@ object Sig {
             val l = DoubleArray(n) { cs[it].l }
             val a = Ind.last(Ind.atr(h, l, c, 14))
             if (a.isNaN() || a <= 0) continue
+            val age = (System.currentTimeMillis() - cs[n - 1].t) / 60000.0
+            if (age > 90) continue
             val price = if (spot != null && tf == "5m") spot else c[n - 1]
             val sw = swings(h, l)
             val hi = sw.first
             val lo = sw.second
-            val ageMin = (System.currentTimeMillis() - cs[n - 1].t) / 60000.0
 
             var structure = "range"
             if (hi.size >= 2 && lo.size >= 2) {
@@ -409,14 +486,14 @@ object Sig {
                 val pdOk = (d == "buy" && pd == "discount") || (d == "sell" && pd == "premium")
                 sc = sc + if (pdOk) 10 else 2
                 sc = sc + if (rr >= 2.5) 10 else if (rr >= 2.0) 6 else 1
-                sc = sc + if (ageMin < 20) 5 else 1
+                sc = sc + if (age < 20) 5 else 1
                 if (sc > 100) sc = 100
 
                 val bl = ArrayList<String>()
                 if (!pdOk) bl.add(if (d == "buy") "شراء في premium" else "بيع في discount")
                 if (rr < 2.0) bl.add("عائد/مخاطرة " + fmt(rr))
                 if (sc < minScore) bl.add("الجودة " + sc + " أقل من " + minScore)
-                if (ageMin > 30) bl.add("بيانات متأخرة")
+                if (age > 30) bl.add("بيانات متأخرة")
 
                 out.add(Cand(tf, d, price, stop, tps[0], tps[1], tps[2], rr, sc,
                     bl.isEmpty(), bl, structure, pd, bos))
@@ -505,6 +582,7 @@ class MainActivity : Activity() {
     private lateinit var chart: ChartView
     private lateinit var btn: Button
     private lateinit var bgBtn: Button
+    private lateinit var testBtn: Button
 
     private val ui = Handler(Looper.getMainLooper())
 
@@ -518,9 +596,9 @@ class MainActivity : Activity() {
         ui.postDelayed(object : Runnable {
             override fun run() {
                 refresh()
-                ui.postDelayed(this, 20000)
+                ui.postDelayed(this, 30000)
             }
-        }, 20000)
+        }, 30000)
     }
 
     private fun askNotifications() {
@@ -561,16 +639,35 @@ class MainActivity : Activity() {
         root.setBackgroundColor(bg)
         root.setPadding(dp(12), dp(24), dp(12), dp(24))
 
-        root.addView(lbl("Gold Intelligence AI 1.3", 20f, tx))
+        root.addView(lbl("Gold Intelligence AI 1.4", 20f, tx))
         root.addView(lbl("XAUUSD - حساب سنت XAUUSDc", 12f, mu))
         status = lbl("بيتم التحميل", 11f, mu)
         root.addView(status)
 
+        testBtn = Button(this)
+        testBtn.text = "اختبار الاتصال"
+        testBtn.setOnClickListener {
+            testBtn.text = "بيختبر…"
+            Thread {
+                val r = Net.test()
+                ui.post {
+                    status.text = r
+                    status.setTextColor(am)
+                    testBtn.text = "اختبار الاتصال"
+                }
+            }.start()
+        }
+        root.addView(testBtn)
+
         bgBtn = Button(this)
         bgBtn.text = "شغّل الإشعارات في الخلفية"
         bgBtn.setOnClickListener {
-            startService(Intent(this, ScanService::class.java))
-            bgBtn.text = "المراقبة شغالة - هتوصلك توصية أول ما تظهر"
+            try {
+                startForegroundService(Intent(this, ScanService::class.java))
+                bgBtn.text = "المراقبة شغالة - هتوصلك توصية أول ما تظهر"
+            } catch (e: Exception) {
+                bgBtn.text = "مش قادر أشغل المراقبة"
+            }
         }
         root.addView(bgBtn)
 
@@ -593,7 +690,7 @@ class MainActivity : Activity() {
         lc.addView(listT)
         root.addView(lc)
 
-        val fc = box("الفريمات ولوحة التشخيص - قارنها بـ MT5")
+        val fc = box("المؤشرات - قارنها بـ MT5")
         tfT = lbl("—", 12f, tx)
         fc.addView(tfT)
         root.addView(fc)
@@ -659,7 +756,7 @@ class MainActivity : Activity() {
             } catch (e: Exception) {
                 val m = if (e.message == null) "خطأ" else e.message
                 ui.post {
-                    status.text = "فشل الجلب: " + m
+                    status.text = "فشل الجلب: " + m + " - اضغط اختبار الاتصال"
                     status.setTextColor(am)
                     btn.isEnabled = true
                     btn.text = "تحديث"
