@@ -410,6 +410,7 @@ class MainActivity : Activity() {
     private lateinit var diagT: TextView
     private lateinit var btT: TextView
     private lateinit var ctxT: TextView
+    private lateinit var newsT: TextView
     private lateinit var riskT: TextView
     private lateinit var balE: EditText
     private lateinit var pctE: EditText
@@ -474,7 +475,7 @@ class MainActivity : Activity() {
         root.setBackgroundColor(bg)
         root.setPadding(dp(12), dp(24), dp(12), dp(24))
 
-        root.addView(lbl("Gold Intelligence AI 2.2", 20f, tx))
+        root.addView(lbl("Gold Intelligence AI 2.4", 20f, tx))
         root.addView(lbl("XAUUSD - حساب سنت - أهداف " + Tune.TP1_LABEL + " / " + Tune.TP2_LABEL + " / " + Tune.TP3_LABEL, 12f, mu))
         status = lbl("بيتم التحميل", 11f, mu)
         root.addView(status)
@@ -520,6 +521,11 @@ class MainActivity : Activity() {
         tc0.addView(topSub)
         root.addView(tc0)
 
+        val nc = box("الأخبار المؤثرة - بتوقيت القاهرة")
+        newsT = lbl("—", 12f, tx)
+        nc.addView(newsT)
+        root.addView(nc)
+
         val cc = box("سياق السوق - الدولار والعائد")
         ctxT = lbl("—", 12f, tx)
         cc.addView(ctxT)
@@ -535,7 +541,7 @@ class MainActivity : Activity() {
         bc.addView(btT)
         root.addView(bc)
 
-        val fc = box("المؤشرات - قارنها بـ MT5")
+        val fc = box("المؤشرات والنماذج - قارنها بـ MT5")
         tfT = lbl("—", 12f, tx)
         fc.addView(tfT)
         root.addView(fc)
@@ -599,7 +605,8 @@ class MainActivity : Activity() {
                 val diag = Ext.diag(c5, c15, c1h)
                 val bt = Bt.run(c5)
                 val ctx = Ctx.read()
-                ui.post { show(all, c5, sp, diag, bt, ctx) }
+                val news = News.load()
+                ui.post { show(all, c5, sp, diag, bt, ctx, news) }
             } catch (e: Exception) {
                 val m = e.message ?: "خطأ"
                 ui.post {
@@ -613,26 +620,37 @@ class MainActivity : Activity() {
     }
 
     private fun show(list: List<Sig.Cand>, c5: List<C>, sp: Double?, diag: String,
-                     bt: Bt.Stats, ctx: List<Ctx.Trend>) {
+                     bt: Bt.Stats, ctx: List<Ctx.Trend>, news: List<News.Event>) {
         val f = SimpleDateFormat("HH:mm:ss", Locale.US)
         val px = if (sp != null) sp else c5[c5.size - 1].c
         priceT.text = fmt(px)
-        val ageSec = (System.currentTimeMillis() - c5[c5.size - 1].t) / 1000
-        status.text = "آخر تحديث " + f.format(Date(System.currentTimeMillis())) +
+        val nowMs = System.currentTimeMillis()
+        val ageSec = (nowMs - c5[c5.size - 1].t) / 1000
+        status.text = "آخر تحديث " + f.format(Date(nowMs)) +
             " - عمر آخر شمعة " + ageSec + " ثانية - " + c5.size + " شمعة 5m"
         status.setTextColor(mu)
 
         ctxT.text = Ctx.text(ctx)
         btT.text = Bt.report(bt)
+        newsT.text = News.text(news, nowMs)
 
+        val blockedByNews = News.blackout(news, nowMs)
         var ok: Sig.Cand? = null
-        for (cd in list) {
-            if (cd.ok) {
-                ok = cd
-                break
+        if (blockedByNews == null) {
+            for (cd in list) {
+                if (cd.ok) {
+                    ok = cd
+                    break
+                }
             }
         }
-        if (ok != null) {
+
+        if (blockedByNews != null) {
+            topT.text = "لا تداول"
+            topT.setTextColor(am)
+            topSub.text = "نافذة خبر قوي: " + blockedByNews.title + " - " + News.whenText(blockedByNews.at) +
+                "\nالمنع تلقائي قبل/بعد الخبر بـ 45 دقيقة"
+        } else if (ok != null) {
             topT.text = (if (ok.dir == "buy") "شراء " else "بيع ") + ok.tf + " - " + ok.structure
             topT.setTextColor(if (ok.dir == "buy") gr else rd)
             topSub.text = "دخول " + fmt(ok.entry) + " - وقف " + fmt(ok.stop) + " (" +
@@ -663,7 +681,9 @@ class MainActivity : Activity() {
             sb.append(" | TP2 ").append(fmt(cd.tp2)).append(" في ").append(cd.eta2)
             sb.append(" | TP3 ").append(fmt(cd.tp3)).append(" في ").append(cd.eta3)
             sb.append("\n   ")
-            if (cd.ok) sb.append("مقبولة") else sb.append("مرفوضة: ").append(cd.blockers.joinToString(" - "))
+            if (cd.ok && blockedByNews == null) sb.append("مقبولة")
+            else if (blockedByNews != null) sb.append("موقوفة بسبب خبر قوي")
+            else sb.append("مرفوضة: ").append(cd.blockers.joinToString(" - "))
             sb.append("\n")
             i = i + 1
         }
@@ -681,7 +701,7 @@ class MainActivity : Activity() {
             }
         }
         diagT.text = if (blk.isEmpty()) "مفيش موانع على أقوى مرشح" else blk.toString()
-        Notifier.maybe(this, list)
+        if (blockedByNews == null) Notifier.maybe(this, list)
         chart.setData(c5)
         btn.isEnabled = true
         btn.text = "تحديث"
