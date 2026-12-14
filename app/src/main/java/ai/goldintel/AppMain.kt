@@ -396,6 +396,7 @@ class MainActivity : Activity() {
 
     private lateinit var status: TextView
     private lateinit var priceT: TextView
+    private lateinit var priceAgeT: TextView
     private lateinit var topT: TextView
     private lateinit var topSub: TextView
     private lateinit var listT: TextView
@@ -414,6 +415,11 @@ class MainActivity : Activity() {
     private lateinit var testBtn: Button
 
     private val ui = Handler(Looper.getMainLooper())
+    private val tick = Handler(Looper.getMainLooper())
+    private var ticking = false
+    private var refreshing = false
+    private var lastPx: Double? = null
+    private var lastPxAt = 0L
 
     override fun onCreate(s: Bundle?) {
         super.onCreate(s)
@@ -428,6 +434,12 @@ class MainActivity : Activity() {
                 ui.postDelayed(this, 20000)
             }
         }, 20000)
+        tick.postDelayed(object : Runnable {
+            override fun run() {
+                fastTick()
+                tick.postDelayed(this, 3000)
+            }
+        }, 3000)
     }
 
     private fun askNotifications() {
@@ -494,6 +506,9 @@ class MainActivity : Activity() {
         priceT = Th.text(this, "—", 33f, Th.TX, true)
         priceT.setPadding(0, Th.dp(this, 6), 0, 0)
         pc.addView(priceT)
+        priceAgeT = Th.text(this, "تحديث السعر: —", 10.5f, Th.MU)
+        priceAgeT.setPadding(0, Th.dp(this, 4), 0, 0)
+        pc.addView(priceAgeT)
         chart = ChartView(this)
         val clp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Th.dp(this, 168))
         clp.topMargin = Th.dp(this, 10)
@@ -602,12 +617,14 @@ class MainActivity : Activity() {
     private fun refresh() {
         btn.isEnabled = false
         btn.text = "بيحدّث…"
+        refreshing = true
         Thread {
             try {
                 val c5 = Net.candles("5m", "5d")
                 val c15 = Net.candles("15m", "1mo")
                 val c1h = Net.candles("1h", "2y")
                 val sp0 = Net.spot()
+                val spAt = System.currentTimeMillis()
                 val tfs = listOf(Pair("5m", c5), Pair("15m", c15), Pair("1h", c1h))
                 val all = ArrayList<Sig.Cand>()
                 all.addAll(Sig.scan(tfs, sp0, Tune.MIN_SCORE))
@@ -618,10 +635,11 @@ class MainActivity : Activity() {
                 val bt15 = Bt.run(c15)
                 val ctx = Ctx.read()
                 val news = News.load()
-                ui.post { show(all, c5, sp0, diag, bt, bt15, ctx, news) }
+                ui.post { show(all, c5, sp0, spAt, diag, bt, bt15, ctx, news) }
             } catch (e: Exception) {
                 val m = e.message ?: "خطأ"
                 ui.post {
+                    refreshing = false
                     status.text = "فشل الجلب: " + m + " - اضغط اختبار الاتصال"
                     status.setTextColor(Th.ACC)
                     btn.isEnabled = true
@@ -631,7 +649,48 @@ class MainActivity : Activity() {
         }.start()
     }
 
-    private fun show(list: List<Sig.Cand>, c5: List<C>, sp0: Double?, diag: String,
+    private fun fastTick() {
+        if (refreshing || ticking) return
+        ticking = true
+        Thread {
+            val s = try {
+                Net.spot()
+            } catch (e: Exception) {
+                null
+            }
+            ui.post {
+                ticking = false
+                val prev = lastPx
+                if (s != null) {
+                    lastPx = s
+                    lastPxAt = System.currentTimeMillis()
+                    priceT.text = fmt(s)
+                    if (prev != null && s > prev) priceT.setTextColor(Th.UP)
+                    else if (prev != null && s < prev) priceT.setTextColor(Th.DN)
+                    else priceT.setTextColor(Th.TX)
+                    paintQuoteAge(false)
+                } else {
+                    val keep = lastPx
+                    if (keep != null) priceT.text = fmt(keep)
+                    priceT.setTextColor(Th.MU)
+                    paintQuoteAge(true)
+                }
+            }
+        }.start()
+    }
+
+    private fun paintQuoteAge(stale: Boolean) {
+        priceAgeT.setTextColor(Th.MU)
+        if (lastPxAt <= 0L) {
+            priceAgeT.text = "تحديث السعر: —"
+            return
+        }
+        val sec = (System.currentTimeMillis() - lastPxAt) / 1000
+        val span = if (sec >= 120) (sec / 60).toString() + " دقيقة" else sec.toString() + " ثانية"
+        priceAgeT.text = if (stale) "تحديث السعر: " + span + " · آخر سعر معروف" else "تحديث السعر: " + span
+    }
+
+    private fun show(list: List<Sig.Cand>, c5: List<C>, sp0: Double?, spAt: Long, diag: String,
                      bt: Bt.Stats, bt15: Bt.Stats, ctx: List<Ctx.Trend>, news: List<News.Event>) {
         val f = SimpleDateFormat("HH:mm:ss", Locale.US)
         val px = if (sp0 != null) sp0 else c5[c5.size - 1].c
@@ -640,12 +699,21 @@ class MainActivity : Activity() {
         val ageSec = (nowMs - c5[c5.size - 1].t) / 1000
         val fresh = ageSec < 90
         priceT.setTextColor(if (!fresh) Th.MU else if (c5[c5.size - 1].c >= c5[c5.size - 1].o) Th.UP else Th.DN)
+        if (sp0 != null) {
+            lastPx = sp0
+            lastPxAt = spAt
+            paintQuoteAge(false)
+        } else {
+            lastPx = null
+            lastPxAt = 0L
+            paintQuoteAge(true)
+        }
         status.text = "آخر تحديث " + f.format(Date(nowMs)) + " · عمر آخر شمعة " + ageSec +
             " ثانية · " + c5.size + " شمعة 5m"
         status.setTextColor(Th.MU)
 
         ctxT.text = Ctx.text(ctx)
-        btT.text = Bt.report(bt) + "\n\n===== 15m (60 يوم) =====\n" + Bt.report(bt15)
+        btT.text = Bt.report(bt) + "\n\n===== 15m (شهر) =====\n" + Bt.report(bt15)
         newsT.text = News.text(news, nowMs)
 
         val blockedByNews = News.blackout(news, nowMs)
@@ -719,6 +787,7 @@ class MainActivity : Activity() {
         chart.setData(c5)
         btn.isEnabled = true
         btn.text = "تحديث الآن"
+        refreshing = false
     }
 
     private fun calcRun() {
