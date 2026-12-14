@@ -474,7 +474,7 @@ class MainActivity : Activity() {
         root.setBackgroundColor(bg)
         root.setPadding(dp(12), dp(24), dp(12), dp(24))
 
-        root.addView(lbl("Gold Intelligence AI 2.1", 20f, tx))
+        root.addView(lbl("Gold Intelligence AI 2.2", 20f, tx))
         root.addView(lbl("XAUUSD - حساب سنت - أهداف " + Tune.TP1_LABEL + " / " + Tune.TP2_LABEL + " / " + Tune.TP3_LABEL, 12f, mu))
         status = lbl("بيتم التحميل", 11f, mu)
         root.addView(status)
@@ -623,16 +623,7 @@ class MainActivity : Activity() {
         status.setTextColor(mu)
 
         ctxT.text = Ctx.text(ctx)
-
-        if (bt.n == 0) {
-            btT.text = "مفيش عينة كفاية على البيانات المتاحة"
-        } else {
-            btT.text = "صفقات: " + bt.n + " على " + c5.size + " شمعة 5m\n" +
-                "TP1 قبل الوقف: " + fmt(bt.tp1Pct) + "%  (" + bt.tp1First + ")\n" +
-                "TP2 قبل الوقف: " + fmt(bt.tp2Pct) + "%  (" + bt.tp2First + ")\n" +
-                "الوقف أول: " + fmt(bt.slPct) + "%  (" + bt.slFirst + ")\n" +
-                "متوسط R للصفقة: " + fmt(bt.avgR)
-        }
+        btT.text = Bt.report(bt)
 
         var ok: Sig.Cand? = null
         for (cd in list) {
