@@ -227,6 +227,12 @@ object Logs {
         return all
     }
 
+    /** Every stored signal, oldest first: the weekly and session summaries read this. */
+    fun all(c: Context): List<SigRec> = loadSignals(c)
+
+    /** Stored counts for the settings card: signals first, then rejected candidates. */
+    fun counts(c: Context): Pair<Int, Int> = Pair(loadSignals(c).size, loadRejected(c).size)
+
     // ------------------------- recording -------------------------
 
     /**

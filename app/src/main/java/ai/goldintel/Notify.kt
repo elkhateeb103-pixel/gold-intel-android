@@ -15,7 +15,9 @@ import java.util.ArrayList
 
 /** Signal notifications.
  *  Local notifications only: no push service, no server, no account.
- *  One setup (timeframe + direction + strategy) alerts at most once every 45 minutes. */
+ *  One setup (timeframe + direction + strategy) alerts at most once every 45 minutes.
+ *  No notification goes out inside the thin 21:00-01:59 UTC window, and none for a 5m
+ *  candidate that fights the 1h bias: it still shows on screen, it just does not alert. */
 object Notifier {
 
     const val CHANNEL = "gold_intel_signals"
@@ -79,6 +81,7 @@ object Notifier {
     /** At most one notification per refresh: the highest accepted candidate, and only
      *  when its setup has not alerted in the last 45 minutes. A rejected candidate never alerts. */
     fun maybe(ctx: Context, list: List<Sig.Cand>) {
+        if (Eight.thinHour(System.currentTimeMillis())) return
         var best: Sig.Cand? = null
         val setups = HashSet<String>()
         for (c in list) {
@@ -166,7 +169,12 @@ class ScanService : Service() {
                 all.addAll(Ext.strategies(tfs, f.price, 70))
                 all.sortByDescending { it.score }
                 val guarded = Gd.apply(f, all)
-                if (!f.stale) Notifier.maybe(this, guarded)
+                if (!f.stale) {
+                    val bias = Eight.frameBias(f.c1h)
+                    val safe = ArrayList<Sig.Cand>()
+                    for (cd in guarded) if (!Eight.frameBlocked(cd, bias)) safe.add(cd)
+                    Notifier.maybe(this, safe)
+                }
             } catch (e: Exception) {
                 Notifier.post(this, "انقطع الاتصال بالبيانات",
                     "المراقبة لسه شغالة وهتحاول تاني، لكن مفيش توصية بدون بيانات حية",
