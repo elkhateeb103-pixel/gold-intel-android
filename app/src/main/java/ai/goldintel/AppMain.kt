@@ -21,9 +21,6 @@ import android.view.Gravity
 import android.view.View
 import android.view.View.MeasureSpec
 import android.view.ViewGroup
-import android.view.MotionEvent
-import android.view.ScaleGestureDetector
-import android.view.ViewConfiguration
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -189,7 +186,8 @@ object Sig {
                     val factorsFor: List<String> = emptyList(),
                     val factorsAgainst: List<String> = emptyList(),
                     val missing: List<String> = emptyList(),
-                    val forSum: Int = 0, val againstSum: Int = 0)
+                    val forSum: Int = 0, val againstSum: Int = 0,
+                    val avail: Int = 0, val forCount: Int = 0, val againstCount: Int = 0)
 
     fun view(tf: String, cs: List<C>): V {
         val n = cs.size
@@ -345,7 +343,9 @@ object Sig {
                     Ext.eta(abs(tp3 - price), a, Ext.tfMinutes(tf)),
                     "بنية السوق",
                     factorsFor = wres.forIt, factorsAgainst = wres.against,
-                    missing = wres.missing, forSum = wres.forSum, againstSum = wres.againstSum))
+                    missing = wres.missing, forSum = wres.forSum, againstSum = wres.againstSum,
+                    avail = wres.avail, forCount = wres.forCount,
+                    againstCount = wres.againstCount))
             }
         }
         out.sortByDescending { it.score }
@@ -367,45 +367,9 @@ class ChartView(ctx: Activity) : View(ctx) {
     private var annFor: List<C>? = null
 
     private val dens = resources.displayMetrics.density
-
-    // 12.0 geometry: the plot stops short of the price scale on the right and of the time axis
-    // at the bottom. One function - yv - turns a price into a y, and the candles, the signal
-    // lines, the annotation lines and every label all go through it, so a line can never sit
-    // anywhere but its own price.
-    private val axisW = 56f * dens
-    private val timeH = 18f * dens
-
-    private var i0 = 0
-    private var i1 = 1
-    private var slotW = 0f
-    private var plotR = 0f
-    private var plotB = 0f
-    private var useLo = 0.0
-    private var useHi = 1.0
-    private var useSpan = 1.0
-    private var niceP: List<Double> = ArrayList()
-
-    // fit: the whole loaded series is on screen. Otherwise visCount candles ending at lastIdx.
-    private var fit = true
-    private var visCount = 0
-    private var lastIdx = 0
-
-    private var touchX = -1f
-    private var touchY = -1f
-    private var crossing = false
-    private var dragging = false
-    private var downX = 0f
-    private var downY = 0f
-    private var panFrom = 0
-    private var dragStartX = 0f
-    private val slop = ViewConfiguration.get(ctx).scaledTouchSlop
-    private val pincher = ScaleGestureDetector(ctx, PinchWatcher())
-    private var hold: Runnable? = null
-    private val ui = Handler(Looper.getMainLooper())
-
-    private val up = Paint().apply { color = Th.UP; isAntiAlias = true; strokeWidth = 1.2f * dens }
-    private val dn = Paint().apply { color = Th.DN; isAntiAlias = true; strokeWidth = 1.2f * dens }
-    private val grid = Paint().apply { color = 0xFF161D26.toInt(); strokeWidth = 1f }
+    private val up = Paint().apply { color = Th.UP; isAntiAlias = true }
+    private val dn = Paint().apply { color = Th.DN; isAntiAlias = true }
+    private val grid = Paint().apply { color = 0xFF1A222B.toInt(); strokeWidth = 1f }
     private val dash = Paint().apply {
         style = Paint.Style.STROKE
         strokeWidth = 1.4f * dens
@@ -420,29 +384,6 @@ class ChartView(ctx: Activity) : View(ctx) {
     private val small = Paint().apply {
         isAntiAlias = true
         textSize = 8.5f * dens
-        typeface = Typeface.MONOSPACE
-    }
-    private val axisP = Paint().apply {
-        isAntiAlias = true
-        textSize = 9f * dens
-        typeface = Typeface.MONOSPACE
-    }
-    private val frame = Paint().apply {
-        isAntiAlias = true
-        style = Paint.Style.STROKE
-        strokeWidth = 1f
-        color = 0xFF1E2833.toInt()
-    }
-    private val cross = Paint().apply {
-        isAntiAlias = true
-        style = Paint.Style.STROKE
-        strokeWidth = 1f * dens
-        color = 0xFF5B6B7E.toInt()
-        pathEffect = DashPathEffect(floatArrayOf(3f * dens, 4f * dens), 0f)
-    }
-    private val fill = Paint().apply {
-        isAntiAlias = true
-        textSize = 9.5f * dens
         typeface = Typeface.MONOSPACE
     }
     private val mark = Paint().apply {
@@ -486,29 +427,9 @@ class ChartView(ctx: Activity) : View(ctx) {
     }
 
     fun setData(c: List<C>) {
-        val was = data.size
-        data = if (c.size > 300) c.subList(c.size - 300, c.size) else c
+        data = if (c.size > 120) c.subList(c.size - 120, c.size) else c
         ann = null
         annFor = null
-        if (fit || visCount <= 0) {
-            visCount = data.size
-            lastIdx = data.size - 1
-        } else {
-            lastIdx = lastIdx + (data.size - was)
-            if (lastIdx > data.size - 1) lastIdx = data.size - 1
-            if (visCount > data.size) visCount = data.size
-            if (lastIdx < visCount - 1) lastIdx = visCount - 1
-        }
-        invalidate()
-    }
-
-    /** 12.0: back to the whole series, with the newest candle at the right edge. */
-    fun backToLatest() {
-        fit = true
-        visCount = data.size
-        lastIdx = data.size - 1
-        crossing = false
-        dragging = false
         invalidate()
     }
 
@@ -531,46 +452,15 @@ class ChartView(ctx: Activity) : View(ctx) {
         val w = width.toFloat()
         val hh = height.toFloat()
         if (w <= 0f || hh <= 0f) return
-        plotR = w - axisW
-        plotB = hh - timeH
-        if (plotR < 40f * dens || plotB < 40f * dens) return
-        if (fit || visCount <= 0) {
-            visCount = data.size
-            lastIdx = data.size - 1
+        var i = 1
+        while (i < 4) {
+            canvas.drawLine(0f, hh * i / 4f, w, hh * i / 4f, grid)
+            i = i + 1
         }
-        if (visCount > data.size) visCount = data.size
-        if (visCount < 2) visCount = 2
-        if (lastIdx > data.size - 1) lastIdx = data.size - 1
-        if (lastIdx < visCount - 1) lastIdx = visCount - 1
-        i0 = lastIdx - visCount + 1
-        if (i0 < 0) i0 = 0
-        i1 = lastIdx
-        slotW = plotR / (i1 - i0 + 1).toFloat()
-        if (slotW <= 0f) return
-        range()
-        drawGrid(canvas)
-        drawCandles(canvas)
-        val a = layers()
-        if (a != null) {
-            drawBounds(canvas, plotR, a)
-            drawLevels(canvas, plotR, a)
-            drawTrend(canvas, a)
-            drawSwings(canvas, plotR, a)
-            drawBos(canvas, plotR, a)
-        }
-        drawSignals(canvas)
-        if (a != null) drawChip(canvas, plotR)
-        drawAxes(canvas, w, hh)
-        if (crossing) drawCross(canvas, w)
-    }
-
-    /** The vertical range: the visible candles, every signal level, and the nearest levels of
-     *  the analysis, with 8% padding. Nothing drawn can fall outside it. */
-    private fun range() {
-        var hi = data[i0].h
-        var lo = data[i0].l
-        var k = i0
-        while (k <= i1) {
+        var hi = data[0].h
+        var lo = data[0].l
+        var k = 1
+        while (k < data.size) {
             if (data[k].h > hi) hi = data[k].h
             if (data[k].l < lo) lo = data[k].l
             k = k + 1
@@ -587,98 +477,36 @@ class ChartView(ctx: Activity) : View(ctx) {
             if (!a.resist.isNaN() && a.resist > hi) hi = a.resist
             if (!a.support.isNaN() && a.support < lo) lo = a.support
         }
-        if (hi - lo <= 0.0) {
-            hi = hi + 1.0
-            lo = lo - 1.0
-        }
         val pad = (hi - lo) * 0.08
-        useHi = hi + pad
-        useLo = lo - pad
-        useSpan = if (useHi - useLo <= 0.0) 1.0 else useHi - useLo
-    }
-
-    /** One price to one y. The candles, the signal lines, the annotation lines and the labels
-     *  all come through here, so they cannot disagree. */
-    private fun yv(price: Double): Float = (plotB * (1.0 - (price - useLo) / useSpan)).toFloat()
-
-    private fun px(i: Int): Float = (i - i0) * slotW + slotW / 2f
-
-    private fun niceStep(raw: Double): Double {
-        if (raw <= 0.0 || raw.isNaN()) return 1.0
-        val p = Math.pow(10.0, floor(Math.log10(raw)))
-        val n = raw / p
-        val m = if (n <= 1.0) 1.0 else if (n <= 2.0) 2.0 else if (n <= 2.5) 2.5
-        else if (n <= 5.0) 5.0 else 10.0
-        return m * p
-    }
-
-    private fun niceLevels(): List<Double> {
-        val step = niceStep(useSpan / 4.0)
-        val out = ArrayList<Double>()
-        var v = floor(useLo / step) * step
-        var guard = 0
-        while (v <= useHi + step * 0.0001 && guard < 14) {
-            if (v >= useLo - step * 0.0001) out.add(v)
-            v = v + step
-            guard = guard + 1
-        }
-        if (out.size > 6) return out.subList(0, 6)
-        return out
-    }
-
-    private fun priceText(v: Double, step: Double): String =
-        if (step >= 1.0) String.format(Locale.US, "%.0f", v)
-        else String.format(Locale.US, "%.2f", v)
-
-    private fun drawGrid(canvas: Canvas) {
-        niceP = niceLevels()
-        for (v in niceP) {
-            val y = yv(v)
-            if (y < 0f || y > plotB) continue
-            canvas.drawLine(0f, y, plotR, y, grid)
-        }
-        for (idx in tickIdx()) {
-            val x = px(idx)
-            if (x < 0f || x > plotR) continue
-            canvas.drawLine(x, 0f, x, plotB, grid)
-        }
-        canvas.drawLine(plotR, 0f, plotR, plotB, frame)
-        canvas.drawLine(0f, plotB, plotR, plotB, frame)
-    }
-
-    /** Four evenly spaced candles for the time axis, never the same index twice. */
-    private fun tickIdx(): List<Int> {
-        val out = ArrayList<Int>()
-        val n = i1 - i0 + 1
-        if (n < 2) {
-            out.add(i1)
-            return out
-        }
-        var k = 0
-        while (k < 4) {
-            var idx = i0 + Math.round(k * (n - 1) / 3.0).toInt()
-            if (idx < i0) idx = i0
-            if (idx > i1) idx = i1
-            if (out.isEmpty() || out[out.size - 1] != idx) out.add(idx)
-            k = k + 1
-        }
-        return out
-    }
-
-    private fun drawCandles(canvas: Canvas) {
-        val body = max(1f, min(slotW * 0.68f, slotW - 1f))
-        var k = i0
-        while (k <= i1) {
-            val c = data[k]
-            val cx = px(k)
+        hi = hi + pad
+        lo = lo - pad
+        val span = if (hi - lo <= 0.0) 1.0 else hi - lo
+        val slot = w / data.size
+        val bw = slot * 0.62f
+        var x = 0
+        while (x < data.size) {
+            val c = data[x]
+            val cx = slot * x + slot / 2f
             val p = if (c.c >= c.o) up else dn
-            canvas.drawLine(cx, yv(c.h), cx, yv(c.l), p)
-            val top = yv(max(c.o, c.c))
-            val bot = yv(min(c.o, c.c))
-            val b0 = if (bot - top < 1f) top + 1f else bot
-            canvas.drawRect(cx - body / 2f, top, cx + body / 2f, b0, p)
-            k = k + 1
+            canvas.drawLine(cx, yv(c.h, lo, span, hh), cx, yv(c.l, lo, span, hh), p)
+            val top = yv(max(c.o, c.c), lo, span, hh)
+            val bot = yv(min(c.o, c.c), lo, span, hh)
+            canvas.drawRect(cx - bw / 2f, top, cx + bw / 2f, if (bot - top < 1f) top + 1f else bot, p)
+            x = x + 1
         }
+        if (a != null) {
+            drawBounds(canvas, w, hh, lo, span, slot, a)
+            drawLevels(canvas, w, hh, lo, span, a)
+            drawTrend(canvas, w, hh, lo, span, slot, a)
+            drawSwings(canvas, w, hh, lo, span, slot, a)
+            drawBos(canvas, w, hh, lo, span, slot, a)
+        }
+        level(canvas, w, hh, lo, span, sEntry, Th.ACC, "E")
+        level(canvas, w, hh, lo, span, sStop, Th.DN, "SL")
+        level(canvas, w, hh, lo, span, sTp1, Th.UP, "TP1")
+        level(canvas, w, hh, lo, span, sTp2, Th.UP, "TP2")
+        level(canvas, w, hh, lo, span, sTp3, Th.UP, "TP3")
+        if (a != null) drawChip(canvas, w, hh, lo, span)
     }
 
     /** The annotations for the candles on screen, rebuilt only when the candles change. */
@@ -692,119 +520,93 @@ class ChartView(ctx: Activity) : View(ctx) {
         return built
     }
 
-    private fun drawLevels(canvas: Canvas, w: Float, a: Anno.Marks) {
-        if (!a.resist.isNaN()) srRow(canvas, w, yv(a.resist), Th.DN,
-            "\u0645\u0642\u0627\u0648\u0645\u0629 " + fmt(a.resist))
-        if (!a.support.isNaN()) srRow(canvas, w, yv(a.support), Th.UP,
-            "\u062f\u0639\u0645 " + fmt(a.support))
+    private fun drawLevels(canvas: Canvas, w: Float, hgt: Float, lo: Double, span: Double,
+                           a: Anno.Marks) {
+        if (!a.resist.isNaN()) srRow(canvas, w, hgt, yv(a.resist, lo, span, hgt), Th.DN,
+            "مقاومة " + fmt(a.resist))
+        if (!a.support.isNaN()) srRow(canvas, w, hgt, yv(a.support, lo, span, hgt), Th.UP,
+            "دعم " + fmt(a.support))
     }
 
-    private fun srRow(canvas: Canvas, w: Float, y: Float, color: Int, label: String) {
-        if (y < 0f || y > plotB) return
+    private fun srRow(canvas: Canvas, w: Float, hgt: Float, y: Float, color: Int, label: String) {
+        if (y < 0f || y > hgt) return
         sr.color = color
         canvas.drawLine(0f, y, w, y, sr)
         small.color = color
         val tw = small.measureText(label)
         var tx = w - tw - 3f * dens
         if (tx < 2f * dens) tx = 2f * dens
-        canvas.drawText(label, tx, ty(y - 3f * dens), small)
+        canvas.drawText(label, tx, ty(y - 3f * dens, hgt), small)
     }
 
-    private fun drawTrend(canvas: Canvas, a: Anno.Marks) {
+    private fun drawTrend(canvas: Canvas, w: Float, hgt: Float, lo: Double, span: Double,
+                          slot: Float, a: Anno.Marks) {
         solid.color = Th.ACC
-        seg(canvas, a.trendHighs, solid)
-        seg(canvas, a.trendLows, solid)
+        seg(canvas, hgt, lo, span, slot, a.trendHighs, solid)
+        seg(canvas, hgt, lo, span, slot, a.trendLows, solid)
     }
 
-    private fun drawBounds(canvas: Canvas, w: Float, a: Anno.Marks) {
+    private fun drawBounds(canvas: Canvas, w: Float, hgt: Float, lo: Double, span: Double,
+                           slot: Float, a: Anno.Marks) {
         bound.color = Th.MU
         var drawn = 0
         for (sh in a.shapes) {
             if (drawn >= 6) break
             var near = false
             for (s in sh.segs) {
-                val y1 = yv(s.p1)
-                val y2 = yv(s.p2)
-                if ((y1 > -40f && y1 < plotB + 40f) || (y2 > -40f && y2 < plotB + 40f)) near = true
-                seg(canvas, s, bound)
+                val y1 = yv(s.p1, lo, span, hgt)
+                val y2 = yv(s.p2, lo, span, hgt)
+                if ((y1 > -40f && y1 < hgt + 40f) || (y2 > -40f && y2 < hgt + 40f)) near = true
+                seg(canvas, hgt, lo, span, slot, s, bound)
             }
             if (!near) continue
             small.color = Th.TX
             val tw = small.measureText(sh.name)
-            var tx = px(sh.labelX)
+            var tx = px(sh.labelX, slot)
             if (tx + tw > w - 3f * dens) tx = w - tw - 3f * dens
             if (tx < 2f * dens) tx = 2f * dens
-            canvas.drawText(sh.name, tx, ty(yv(sh.labelPrice) + 10f * dens), small)
+            canvas.drawText(sh.name, tx, ty(yv(sh.labelPrice, lo, span, hgt) + 10f * dens, hgt), small)
             drawn = drawn + 1
         }
     }
 
-    private fun drawSwings(canvas: Canvas, w: Float, a: Anno.Marks) {
+    private fun drawSwings(canvas: Canvas, w: Float, hgt: Float, lo: Double, span: Double,
+                           slot: Float, a: Anno.Marks) {
         for (s in a.highs) {
-            val x = px(s.i)
-            val y = yv(s.price)
-            if (y < -20f || y > plotB + 20f) continue
+            val x = px(s.i, slot)
+            val y = yv(s.price, lo, span, hgt)
+            if (y < -20f || y > hgt + 20f) continue
             mark.color = Th.DN
             tri(canvas, x, y - 2f * dens, true)
-            label(canvas, w, fmt(s.price), x, y - 6f * dens, Th.DN)
+            label(canvas, w, hgt, fmt(s.price), x, y - 6f * dens, Th.DN)
         }
         for (s in a.lows) {
-            val x = px(s.i)
-            val y = yv(s.price)
-            if (y < -20f || y > plotB + 20f) continue
+            val x = px(s.i, slot)
+            val y = yv(s.price, lo, span, hgt)
+            if (y < -20f || y > hgt + 20f) continue
             mark.color = Th.UP
             tri(canvas, x, y + 2f * dens, false)
-            label(canvas, w, fmt(s.price), x, y + 6f * dens + small.textSize, Th.UP)
+            label(canvas, w, hgt, fmt(s.price), x, y + 6f * dens + small.textSize, Th.UP)
         }
     }
 
-    private fun drawBos(canvas: Canvas, w: Float, a: Anno.Marks) {
+    private fun drawBos(canvas: Canvas, w: Float, hgt: Float, lo: Double, span: Double,
+                        slot: Float, a: Anno.Marks) {
         val b = a.bos ?: return
-        val y = yv(b.price)
-        if (y < -20f || y > plotB + 20f) return
+        val y = yv(b.price, lo, span, hgt)
+        if (y < -20f || y > hgt + 20f) return
         solid.color = Th.ACC
-        canvas.drawLine(px(max(0, b.i - 3)), y, px(b.i), y, solid)
-        label(canvas, w, "BOS " + fmt(b.price), px(b.i), y - 4f * dens, Th.ACC)
-    }
-
-    /** Entry, stop and the three targets: a dashed line across the plot, its label on the left,
-     *  and never a label sitting on top of another one. */
-    private fun drawSignals(canvas: Canvas) {
-        val used = ArrayList<Float>()
-        sig(canvas, sEntry, Th.ACC, "E", used)
-        sig(canvas, sStop, Th.DN, "SL", used)
-        sig(canvas, sTp1, Th.UP, "TP1", used)
-        sig(canvas, sTp2, Th.UP, "TP2", used)
-        sig(canvas, sTp3, Th.UP, "TP3", used)
-    }
-
-    private fun sig(canvas: Canvas, v: Double?, color: Int, name: String, used: MutableList<Float>) {
-        if (v == null || v.isNaN()) return
-        val y = yv(v)
-        if (y < 0f || y > plotB) return
-        dash.color = color
-        canvas.drawLine(0f, y, plotR, y, dash)
-        var ly = max(y, 13f * dens)
-        for (u in used) if (abs(u - ly) < 12f * dens) ly = u + 12f * dens
-        if (ly > plotB - 2f * dens) ly = y
-        val t = name + " " + fmt(v)
-        val tw = tag.measureText(t)
-        fill.color = 0xD90B1016.toInt()
-        canvas.drawRoundRect(2f * dens, ly - 12f * dens, 8f * dens + tw, ly - 1f * dens,
-            3f * dens, 3f * dens, fill)
-        tag.color = color
-        canvas.drawText(t, 4f * dens, ly - 4f * dens, tag)
-        used.add(ly)
+        canvas.drawLine(px(max(0, b.i - 3), slot), y, px(b.i, slot), y, solid)
+        label(canvas, w, hgt, "BOS " + fmt(b.price), px(b.i, slot), y - 4f * dens, Th.ACC)
     }
 
     /** The chosen direction and score, written in a filled chip on the entry line. */
-    private fun drawChip(canvas: Canvas, w: Float) {
+    private fun drawChip(canvas: Canvas, w: Float, hgt: Float, lo: Double, span: Double) {
         val e = sEntry ?: return
         if (e.isNaN()) return
-        val y = yv(e)
-        if (y < 0f || y > plotB) return
-        val who = if (sDir == "buy") "\u0634\u0631\u0627\u0621"
-        else if (sDir == "sell") "\u0628\u064a\u0639" else "\u062f\u062e\u0648\u0644"
+        val y = yv(e, lo, span, hgt)
+        if (y < 0f || y > hgt) return
+        val who = if (sDir == "buy") "شراء" else if (sDir == "sell") "بيع" else "دخول"
         val t = if (sScore >= 0) who + " " + sScore else who
         chip.textSize = 9f * dens
         chip.typeface = Typeface.MONOSPACE
@@ -814,7 +616,7 @@ class ChartView(ctx: Activity) : View(ctx) {
         val right = w - 3f * dens
         val left = right - tw - padX * 2f
         var top = y + 3f * dens
-        if (top + bh > plotB - 1f * dens) top = y - bh - 3f * dens
+        if (top + bh > hgt - 1f * dens) top = y - bh - 3f * dens
         if (top < 1f * dens) top = 1f * dens
         chip.color = if (sDir == "sell") Th.DN else Th.UP
         canvas.drawRoundRect(left, top, right, top + bh, 3f * dens, 3f * dens, chip)
@@ -836,241 +638,54 @@ class ChartView(ctx: Activity) : View(ctx) {
         }
     }
 
-    private fun label(canvas: Canvas, w: Float, t: String, x: Float, y: Float, color: Int) {
+    private fun label(canvas: Canvas, w: Float, hgt: Float, t: String, x: Float, y: Float,
+                      color: Int) {
         small.color = color
         val tw = small.measureText(t)
         var tx = x - tw / 2f
         if (tx < 2f * dens) tx = 2f * dens
         if (tx + tw > w - 3f * dens) tx = w - tw - 3f * dens
-        canvas.drawText(t, tx, ty(y), small)
+        canvas.drawText(t, tx, ty(y, hgt), small)
     }
 
-    private fun seg(canvas: Canvas, s: Anno.Seg?, p: Paint) {
+    private fun seg(canvas: Canvas, hgt: Float, lo: Double, span: Double, slot: Float,
+                    s: Anno.Seg?, p: Paint) {
         if (s == null) return
-        canvas.drawLine(px(s.x1), yv(s.p1), px(s.x2), yv(s.p2), p)
+        canvas.drawLine(px(s.x1, slot), yv(s.p1, lo, span, hgt),
+            px(s.x2, slot), yv(s.p2, lo, span, hgt), p)
     }
 
-    /** Keeps a label inside the plot and off its very top and bottom edges. */
-    private fun ty(y: Float): Float {
+    private fun px(i: Int, slot: Float): Float = slot * i + slot / 2f
+
+    /** Keeps a label inside the box and off the very top and bottom edges. */
+    private fun ty(y: Float, hgt: Float): Float {
         val topEdge = small.textSize + 1f * dens
-        val botEdge = plotB - 2f * dens
+        val botEdge = hgt - 2f * dens
         if (y < topEdge) return topEdge
         if (y > botEdge) return botEdge
         return y
     }
 
-    /** The price scale on the right, its round levels, the last price in its coloured tag,
-     *  and the time axis under the plot. */
-    private fun drawAxes(canvas: Canvas, w: Float, hh: Float) {
-        val step = niceStep(useSpan / 4.0)
-        var lastY = -200f
-        axisP.color = Th.MU
-        for (v in niceP) {
-            val y = yv(v)
-            if (y < 0f || y > plotB) continue
-            if (abs(y - lastY) < 11f * dens) continue
-            canvas.drawText(priceText(v, step), plotR + 5f * dens, y + 3f * dens, axisP)
-            lastY = y
-        }
-        if (data.isNotEmpty()) {
-            val lc = data[lastIdx]
-            val yRaw = yv(lc.c)
-            if (yRaw >= 0f && yRaw <= plotB) {
-                val bh = 15f * dens
-                var top = yRaw - bh / 2f
-                if (top < 0f) top = 0f
-                if (top + bh > plotB) top = plotB - bh
-                fill.color = if (lc.c >= lc.o) Th.UP else Th.DN
-                canvas.drawRoundRect(plotR + 1f * dens, top, w - 1f * dens, top + bh,
-                    3f * dens, 3f * dens, fill)
-                fill.color = 0xFF0B1016.toInt()
-                canvas.drawText(fmt(lc.c), plotR + 4f * dens, top + bh - 4f * dens, fill)
-            }
-        }
-        val hm = SimpleDateFormat("HH:mm", Locale.US)
-        val dm = SimpleDateFormat("dd/MM HH:mm", Locale.US)
-        val day = SimpleDateFormat("yyyyMMdd", Locale.US)
-        val first = day.format(Date(data[i0].t))
-        var lastX = -400f
-        for (idx in tickIdx()) {
-            val x = px(idx)
-            val d = Date(data[idx].t)
-            val lab = if (day.format(d) == first) hm.format(d) else dm.format(d)
-            if (lastX > -200f && x - lastX < 44f * dens && idx != i1) continue
-            axisP.color = Th.MU
-            val tw = axisP.measureText(lab)
-            var lx = x - tw / 2f
-            if (lx < 1f * dens) lx = 1f * dens
-            if (lx + tw > w - 1f * dens) lx = w - tw - 1f * dens
-            canvas.drawText(lab, lx, hh - 5f * dens, axisP)
-            lastX = x
-        }
+    private fun level(canvas: Canvas, w: Float, hgt: Float, lo: Double, span: Double,
+                      v: Double?, color: Int, name: String) {
+        if (v == null || v.isNaN()) return
+        val y = (hgt * (1.0 - (v - lo) / span)).toFloat()
+        if (y < 0f || y > hgt) return
+        dash.color = color
+        canvas.drawLine(0f, y, w, y, dash)
+        tag.color = color
+        canvas.drawText(name + " " + fmt(v), 4f * dens, y - 3f * dens, tag)
     }
 
-    /** Touch and hold: the price and the time of the candle under the finger. */
-    private fun drawCross(canvas: Canvas, w: Float) {
-        if (touchX < 0f || touchY < 0f) return
-        if (touchX > plotR || touchY > plotB) return
-        canvas.drawLine(touchX, 0f, touchX, plotB, cross)
-        canvas.drawLine(0f, touchY, plotR, touchY, cross)
-        fill.color = Th.TX
-        canvas.drawCircle(touchX, touchY, 2.5f * dens, fill)
-        val price = useLo + (1.0 - (touchY / plotB).toDouble()) * useSpan
-        val bh = 15f * dens
-        var top = touchY - bh / 2f
-        if (top < 0f) top = 0f
-        if (top + bh > plotB) top = plotB - bh
-        fill.color = 0xFF243040.toInt()
-        canvas.drawRoundRect(plotR + 1f * dens, top, w - 1f * dens, top + bh,
-            3f * dens, 3f * dens, fill)
-        fill.color = Th.TX
-        canvas.drawText(fmt(price), plotR + 4f * dens, top + bh - 4f * dens, fill)
-        var idx = i0 + (touchX / slotW).toInt()
-        if (idx < i0) idx = i0
-        if (idx > i1) idx = i1
-        val t = SimpleDateFormat("dd/MM HH:mm", Locale.US).format(Date(data[idx].t))
-        val tw = axisP.measureText(t)
-        var left = touchX - tw / 2f - 4f * dens
-        if (left < 0f) left = 0f
-        if (left + tw + 8f * dens > w) left = w - tw - 8f * dens
-        fill.color = 0xFF243040.toInt()
-        canvas.drawRoundRect(left, plotB + 1f * dens, left + tw + 8f * dens,
-            plotB + timeH - 1f * dens, 3f * dens, 3f * dens, fill)
-        fill.color = Th.TX
-        canvas.drawText(t, left + 4f * dens, plotB + timeH - 5f * dens, fill)
-    }
-
-    override fun onTouchEvent(e: MotionEvent): Boolean {
-        if (data.size < 2) return false
-        pincher.onTouchEvent(e)
-        when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                parent?.requestDisallowInterceptTouchEvent(false)
-                touchX = e.x
-                touchY = e.y
-                downX = e.x
-                downY = e.y
-                dragStartX = e.x
-                panFrom = lastIdx
-                dragging = false
-                crossing = false
-                scheduleHold()
-            }
-            MotionEvent.ACTION_POINTER_DOWN -> {
-                cancelHold()
-                crossing = false
-                dragging = true
-                dragStartX = e.x
-                panFrom = lastIdx
-                parent?.requestDisallowInterceptTouchEvent(true)
-            }
-            MotionEvent.ACTION_MOVE -> {
-                if (pincher.isInProgress) {
-                    cancelHold()
-                    invalidate()
-                } else if (crossing) {
-                    touchX = e.x
-                    touchY = e.y
-                    invalidate()
-                } else {
-                    val dx = e.x - downX
-                    val dy = e.y - downY
-                    if (!dragging && abs(dx) > slop && abs(dx) > abs(dy)) {
-                        dragging = true
-                        cancelHold()
-                        parent?.requestDisallowInterceptTouchEvent(true)
-                    }
-                    if (dragging) {
-                        if (slotW > 0f) {
-                            val shift = Math.round((dragStartX - e.x) / slotW)
-                            var target = panFrom + shift
-                            if (target > data.size - 1) target = data.size - 1
-                            if (target < visCount - 1) target = visCount - 1
-                            if (target != lastIdx) {
-                                lastIdx = target
-                                fit = visCount >= data.size
-                                invalidate()
-                            }
-                        }
-                    }
-                }
-            }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                cancelHold()
-                crossing = false
-                dragging = false
-                parent?.requestDisallowInterceptTouchEvent(false)
-                invalidate()
-            }
-        }
-        return true
-    }
-
-    private fun scheduleHold() {
-        cancelHold()
-        val r = Runnable {
-            crossing = true
-            touchX = downX
-            touchY = downY
-            invalidate()
-        }
-        hold = r
-        ui.postDelayed(r, 300)
-    }
-
-    private fun cancelHold() {
-        val r = hold
-        if (r != null) ui.removeCallbacks(r)
-        hold = null
-    }
-
-    /** Pinch: more or fewer candles on screen, with the candle under the fingers staying put. */
-    private inner class PinchWatcher : ScaleGestureDetector.SimpleOnScaleGestureListener() {
-        override fun onScale(detector: ScaleGestureDetector): Boolean {
-            if (data.size < 8) return false
-            val before = visCount
-            setCount((visCount / detector.scaleFactor).toInt(), detector.focusX)
-            return visCount != before
-        }
-    }
-
-    private fun setCount(next: Int, focusX: Float) {
-        val limit = max(8, data.size)
-        var n = next
-        if (n < 8) n = 8
-        if (n > limit) n = limit
-        if (n == visCount) return
-        if (slotW <= 0f) {
-            visCount = n
-            lastIdx = data.size - 1
-            fit = visCount >= data.size
-            invalidate()
-            return
-        }
-        var anchor = i0 + (focusX / slotW).toInt()
-        if (anchor < 0) anchor = 0
-        if (anchor > data.size - 1) anchor = data.size - 1
-        visCount = n
-        val slotNew = plotR / visCount.toFloat()
-        var newI0 = anchor - (focusX / slotNew).toInt()
-        var newRight = newI0 + visCount - 1
-        if (newRight > data.size - 1) {
-            newRight = data.size - 1
-            newI0 = newRight - visCount + 1
-        }
-        if (newI0 < 0) {
-            newI0 = 0
-            newRight = visCount - 1
-        }
-        lastIdx = newRight
-        fit = visCount >= data.size
-        invalidate()
+    private fun yv(price: Double, lo: Double, span: Double, hgt: Float): Float {
+        return (hgt * (1.0 - (price - lo) / span)).toFloat()
     }
 
     companion object {
         const val K_ANALYSIS = "chart_analysis_on"
     }
 }
+
 /** Chips that flow onto as many lines as they need; nothing is cut. */
 class FlowRow(ctx: Activity) : ViewGroup(ctx) {
 
@@ -1167,7 +782,7 @@ class MainActivity : Activity() {
     private lateinit var topCard: LinearLayout
     private lateinit var topT: TextView
     private lateinit var topSub: TextView
-    private lateinit var autoT: TextView
+    private lateinit var autoCard: LinearLayout
     private lateinit var listT: TextView
     private lateinit var tfT: TextView
     private lateinit var diagBox: FlowRow
@@ -1407,7 +1022,7 @@ class MainActivity : Activity() {
         staleT.setPadding(0, Th.dp(this, 4), 0, 0)
         pc.addView(staleT)
         chart = ChartView(this)
-        val clp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Th.dp(this, 232))
+        val clp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Th.dp(this, 168))
         clp.topMargin = Th.dp(this, 10)
         pc.addView(chart, clp)
         chartToggle = Th.action(this, "إظهار التحليل على الشارت")
@@ -1416,11 +1031,6 @@ class MainActivity : Activity() {
             paintChartToggle()
         }
         pc.addView(chartToggle)
-        val chartBack = Th.action(this, "\u0622\u062e\u0631 \u0634\u0645\u0639\u0629")
-        chartBack.layoutParams = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, Th.dp(this, 40))
-        chartBack.setOnClickListener { chart.backToLatest() }
-        pc.addView(chartBack)
         paintChartToggle()
 
         topCard = head("أفضل توصية")
@@ -1432,10 +1042,7 @@ class MainActivity : Activity() {
         topSub.setPadding(0, Th.dp(this, 8), 0, 0)
         topCard.addView(topSub)
 
-        val autoCard = head("تحليل آلي - من القيم المحسوبة")
-        autoT = Th.text(this, "—", 12f, Th.TX)
-        autoT.setPadding(0, Th.dp(this, 8), 0, 0)
-        autoCard.addView(autoT)
+        autoCard = head("تحليل آلي - من القيم المحسوبة")
 
         val nc = head("الأخبار المؤثرة - توقيت القاهرة")
         newsT = Th.text(this, "—", 11.5f, Th.TX)
@@ -1783,7 +1390,7 @@ class MainActivity : Activity() {
         storeT.text = Eight.settingsText(this)
         btT.text = Bt.report(bt) + "\n\n===== 15m (شهر) =====\n" + Bt.report(bt15)
         newsT.text = News.text(news, nowMs)
-        autoT.text = Auto.text(feed, news, nowMs, use)
+        fillAuto(Auto.text(feed, news, nowMs, use))
 
         val acc = bridgeAcc
         if (acc != null) {
@@ -1904,6 +1511,26 @@ class MainActivity : Activity() {
         btn.isEnabled = true
         btn.text = "تحديث الآن"
         refreshing = false
+    }
+
+    /**
+     * The analysis card, built one view per line: every line the analysis produces gets its own
+     * row, so the card can never show one line and lose the rest, and a line that says «غير متاح»
+     * stays where it is instead of taking the card with it. Same 12sp and colour as before.
+     */
+    private fun fillAuto(t: String) {
+        if (autoCard.childCount > 1) autoCard.removeViews(1, autoCard.childCount - 1)
+        val parts = t.split("\n")
+        var i = 0
+        while (i < parts.size) {
+            val line = parts[i]
+            if (line.trim().isNotEmpty()) {
+                val v = Th.text(this, line, 12f, Th.TX)
+                v.setPadding(0, Th.dp(this, if (i == 0) 8 else 2), 0, 0)
+                autoCard.addView(v)
+            }
+            i = i + 1
+        }
     }
 
     /** A run of Latin and numbers pinned left-to-right, so RTL does not reverse it. */
