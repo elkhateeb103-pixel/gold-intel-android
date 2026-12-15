@@ -413,6 +413,8 @@ object Set3 {
         var wHi = Double.NaN
         var wLo = Double.NaN
         i = n - 1
+        // step back over this week first, or last week's high and low are never found
+        while (i >= 0 && cs[i].t / 604800000L >= week) i = i - 1
         while (i >= 0 && cs[i].t / 604800000L == week - 1) {
             if (wHi.isNaN()) wHi = cs[i].h
             wHi = max(wHi, cs[i].h)

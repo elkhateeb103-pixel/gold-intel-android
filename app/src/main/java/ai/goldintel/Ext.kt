@@ -113,6 +113,9 @@ object Ext {
         var lo = Double.NaN
         var cl = Double.NaN
         var i = cs.size - 1
+        // The newest bar belongs to today: step back over today first, or yesterday's
+        // range is never reached and every daily pivot stays empty.
+        while (i >= 0 && cs[i].t / 86400000L >= day) i = i - 1
         while (i >= 0 && cs[i].t / 86400000L == day - 1) {
             if (hi.isNaN()) hi = cs[i].h
             hi = max(hi, cs[i].h)

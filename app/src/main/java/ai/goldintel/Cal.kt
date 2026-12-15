@@ -36,9 +36,10 @@ object Cal {
     private const val MAX_EVAL = 600
     private const val SMALL = 10
 
-    private var text = ""
-    private var builtAt = 0L
-    private var stamp = ""
+    // Written on the loading thread and read by the card on the UI thread.
+    @Volatile private var text = ""
+    @Volatile private var builtAt = 0L
+    @Volatile private var stamp = ""
 
     private val BAND_LABELS = arrayOf("أقل من 50", "50-59", "60-69", "70-79", "80-100")
 

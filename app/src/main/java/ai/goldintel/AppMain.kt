@@ -74,7 +74,13 @@ object Ind {
             val a = ag[i - 1]
             val b = al[i - 1]
             if (!a.isNaN() && !b.isNaN()) {
-                out[i] = if (b == 0.0) 100.0 else 100.0 - 100.0 / (1.0 + a / b)
+                // A series with no losses and no gains at all is flat, not overbought:
+                // the ratio is undefined there, so it reads 50 instead of a false 100.
+                out[i] = if (b == 0.0) {
+                    if (a == 0.0) 50.0 else 100.0
+                } else {
+                    100.0 - 100.0 / (1.0 + a / b)
+                }
             }
         }
         return out
@@ -191,6 +197,7 @@ object Sig {
 
     fun view(tf: String, cs: List<C>): V {
         val n = cs.size
+        if (n < 2) return V(tf, "range", Double.NaN, Double.NaN, Double.NaN)
         val c = DoubleArray(n) { cs[it].c }
         val h = DoubleArray(n) { cs[it].h }
         val l = DoubleArray(n) { cs[it].l }
@@ -669,7 +676,7 @@ class ChartView(ctx: Activity) : View(ctx) {
     private fun level(canvas: Canvas, w: Float, hgt: Float, lo: Double, span: Double,
                       v: Double?, color: Int, name: String) {
         if (v == null || v.isNaN()) return
-        val y = (hgt * (1.0 - (v - lo) / span)).toFloat()
+        val y = yv(v, lo, span, hgt)
         if (y < 0f || y > hgt) return
         dash.color = color
         canvas.drawLine(0f, y, w, y, dash)
@@ -677,12 +684,19 @@ class ChartView(ctx: Activity) : View(ctx) {
         canvas.drawText(name + " " + fmt(v), 4f * dens, y - 3f * dens, tag)
     }
 
-    private fun yv(price: Double, lo: Double, span: Double, hgt: Float): Float {
-        return (hgt * (1.0 - (price - lo) / span)).toFloat()
-    }
+    private fun yv(price: Double, lo: Double, span: Double, hgt: Float): Float =
+        yFor(price, lo, span, hgt)
 
     companion object {
         const val K_ANALYSIS = "chart_analysis_on"
+
+        /** The one price-to-y mapping: the drawing and the self-test both use it. */
+        fun yFor(price: Double, lo: Double, span: Double, hgt: Float): Float =
+            (hgt * (1.0 - (price - lo) / span)).toFloat()
+
+        /** The same mapping read backwards: the price a y on the chart stands for. */
+        fun priceFor(y: Float, lo: Double, span: Double, hgt: Float): Double =
+            lo + (1.0 - y.toDouble() / hgt.toDouble()) * span
     }
 }
 
@@ -811,6 +825,7 @@ class MainActivity : Activity() {
     private lateinit var perfT: TextView
     private lateinit var fileT: TextView
     private lateinit var storeT: TextView
+    private lateinit var selfT: TextView
 
     private var report = ""
     private var histLoading = false
@@ -1121,6 +1136,15 @@ class MainActivity : Activity() {
         rejT.setPadding(0, Th.dp(this, 8), 0, 0)
         jc.addView(rejT)
 
+        val stc = head("فحص ذاتي - على البيانات المحمّلة")
+        selfT = Th.text(this, "لسه ما اتشغّلش · بيفحص المؤشرات والحدود والسكور والعوامل " +
+            "وترتيب المرشحين والاحتمال والقمم والشارت والسلاسل والإعدادات", 11f, Th.TX)
+        selfT.setPadding(0, Th.dp(this, 8), 0, 0)
+        stc.addView(selfT)
+        val selfB = Th.action(this, "شغّل الفحص الذاتي")
+        selfB.setOnClickListener { runSelfTest(selfB) }
+        stc.addView(selfB)
+
         val copyBtn = Th.action(this, "نسخ التقرير")
         copyBtn.setOnClickListener { copyReport() }
 
@@ -1216,7 +1240,7 @@ class MainActivity : Activity() {
             LinearLayout.LayoutParams.WRAP_CONTENT)
 
         addGroup(pc, topCard, autoCard, nc, cc, foot)
-        addGroup(lc, bc, hcard, ccard, fc, dg, tech, tc, jc, copyBtn, foot)
+        addGroup(lc, bc, hcard, ccard, fc, dg, tech, tc, jc, stc, copyBtn, foot)
         addGroup(brc, rc, testBtn, bgBtn, btn, foot)
 
         val bar = LinearLayout(this)
@@ -1686,6 +1710,46 @@ class MainActivity : Activity() {
         fileT.setTextColor(Th.TX)
         fileT.text = "اللقطة " + body.length + " حرف · اختار تيليجرام وابعت لبولي"
         status.text = "اتفتح شيت المشاركة - اختار التطبيق"
+    }
+
+    /** The self-test runs off the UI thread on the data already on screen, then copies
+     *  itself: the report is in the card and on the clipboard, ready to paste. */
+    private fun runSelfTest(b: Button) {
+        val f = snapFeed
+        if (f == null) {
+            selfT.setTextColor(Th.ACC)
+            selfT.text = "مفيش بيانات محمّلة لسه · اضغط تحديث الآن وبعدين شغّل الفحص"
+            return
+        }
+        val cands = lastCands ?: emptyList()
+        b.isEnabled = false
+        b.text = "بيفحص…"
+        selfT.setTextColor(Th.TX)
+        selfT.text = "بيفحص…"
+        Thread {
+            val out = try {
+                SelfTest.run(this, f, cands)
+            } catch (e: Exception) {
+                "FAIL · الفحص وقع: " + (e.message ?: "خطأ")
+            }
+            ui.post {
+                selfT.setTextColor(if (out.contains("FAIL")) Th.ACC else Th.TX)
+                selfT.text = out
+                b.isEnabled = true
+                b.text = "شغّل الفحص الذاتي"
+                try {
+                    val cm = getSystemService(ClipboardManager::class.java)
+                    if (cm == null) {
+                        status.text = "الحافظة مش متاحة · التقرير في الكارت"
+                    } else {
+                        cm.setPrimaryClip(ClipData.newPlainText("gold-intel-selftest", out))
+                        status.text = "الفحص الذاتي اتنسخ للحافظة"
+                    }
+                } catch (e: Exception) {
+                    status.text = "نسخ الفحص فشل: " + (e.message ?: "خطأ")
+                }
+            }
+        }.start()
     }
 
     private fun copyReport() {

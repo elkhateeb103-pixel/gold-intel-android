@@ -408,6 +408,8 @@ object Ind3 {
         var lo = Double.NaN
         var cl = Double.NaN
         var i = cs.size - 1
+        // Same rule as Ext.pivots: today's bars come first and must be stepped over.
+        while (i >= 0 && cs[i].t / 86400000L >= day) i = i - 1
         while (i >= 0 && cs[i].t / 86400000L == day - 1) {
             if (hi.isNaN()) hi = cs[i].h
             hi = max(hi, cs[i].h)

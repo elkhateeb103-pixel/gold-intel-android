@@ -113,6 +113,8 @@ object Extra {
         var pdh = Double.NaN
         var pdl = Double.NaN
         i = n - 1
+        // step back over today first, or yesterday is the day that is skipped
+        while (i >= 0 && cs[i].t / 86400000L >= day) i = i - 1
         while (i >= 0 && cs[i].t / 86400000L == day - 1) {
             if (pdh.isNaN()) pdh = cs[i].h
             pdh = max(pdh, cs[i].h)
@@ -127,21 +129,16 @@ object Extra {
         var ah = Double.NaN
         var al = Double.NaN
         i = n - 1
-        while (i >= 0 && cs[i].t / 3600000L % 24L == day) {
-            i = i - 1
-        }
-        i = n - 1
-        while (i >= 0) {
+        // Only today's own 00:00-07:59 UTC bars: the walk stops at the day boundary,
+        // so yesterday's Asian hours can no longer widen the range.
+        while (i >= 0 && cs[i].t / 86400000L >= day) {
             val hr = (cs[i].t / 3600000L) % 24L
-            if (hr > 7) {
-                i = i - 1
-                continue
+            if (hr <= 7L) {
+                if (ah.isNaN()) ah = cs[i].h
+                ah = max(ah, cs[i].h)
+                if (al.isNaN()) al = cs[i].l
+                al = min(al, cs[i].l)
             }
-            if (cs[i].t / 86400000L < day - 1) break
-            if (ah.isNaN()) ah = cs[i].h
-            ah = max(ah, cs[i].h)
-            if (al.isNaN()) al = cs[i].l
-            al = min(al, cs[i].l)
             i = i - 1
         }
         if (!ah.isNaN() && price > ah && up) add("اختراق نطاق آسيا", "buy", "إغلاق فوق نطاق آسيا اليومي")
