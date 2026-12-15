@@ -543,6 +543,7 @@ class MainActivity : Activity() {
     private lateinit var priceAgeT: TextView
     private lateinit var srcT: TextView
     private lateinit var spreadT: TextView
+    private lateinit var staleT: TextView
     private lateinit var topCard: LinearLayout
     private lateinit var topT: TextView
     private lateinit var topSub: TextView
@@ -737,8 +738,10 @@ class MainActivity : Activity() {
         outer.setPadding(Th.dp(this, 14), Th.dp(this, 26), Th.dp(this, 14), 0)
 
         outer.addView(Th.text(this, "Gold Intelligence", 20f, Th.TX, true))
-        val sub = Th.text(this, "XAUUSD · حساب سنت · أهداف " + Tune.TP1_LABEL + " / " +
-            Tune.TP2_LABEL + " / " + Tune.TP3_LABEL, 11.5f, Th.MU)
+        // The three targets are pinned left-to-right, so RTL does not reverse them on screen.
+        val targets = "\u202A" + Tune.TP1_LABEL + " · " + Tune.TP2_LABEL + " · " +
+            Tune.TP3_LABEL + "\u202C"
+        val sub = Th.text(this, "XAUUSD · حساب سنت · أهداف " + targets, 11.5f, Th.MU)
         sub.setPadding(0, Th.dp(this, 6), 0, 0)
         outer.addView(sub)
         status = Th.text(this, "بيتم التحميل…", 10.5f, Th.MU)
@@ -770,6 +773,9 @@ class MainActivity : Activity() {
         spreadT = Th.text(this, "فحص السبريد غير متاح: مفيش جسر MT5", 10.5f, Th.MU)
         spreadT.setPadding(0, Th.dp(this, 2), 0, 0)
         pc.addView(spreadT)
+        staleT = Th.text(this, "", 10.5f, Th.MU)
+        staleT.setPadding(0, Th.dp(this, 4), 0, 0)
+        pc.addView(staleT)
         chart = ChartView(this)
         val clp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Th.dp(this, 168))
         clp.topMargin = Th.dp(this, 10)
@@ -1001,8 +1007,7 @@ class MainActivity : Activity() {
                 ticking = false
                 val prev = lastPx
                 if (s != null) {
-                    lastPx = s
-                    lastPxAt = System.currentTimeMillis()
+                    notePrice(s, System.currentTimeMillis())
                     priceT.text = fmt(s)
                     srcT.text = if (viaBridge) "المصدر: جسر MT5" else "المصدر: بيانات عامة"
                     srcT.setTextColor(if (viaBridge) Th.ACC else Th.MU)
@@ -1026,15 +1031,27 @@ class MainActivity : Activity() {
         }.start()
     }
 
-    private fun paintQuoteAge(stale: Boolean) {
+    /** The quote age counts from the moment this value actually arrived. The same number coming
+     *  back on the next poll is not a new update, so the age keeps climbing until the price moves. */
+    private fun notePrice(v: Double, at: Long) {
+        val prev = lastPx
+        if (prev == null || v != prev) {
+            lastPx = v
+            lastPxAt = if (at > 0L) at else System.currentTimeMillis()
+        }
+    }
+
+    /** Seconds since the price on screen was received, counted up on every tick. */
+    private fun paintQuoteAge(noNew: Boolean) {
         priceAgeT.setTextColor(Th.MU)
         if (lastPxAt <= 0L) {
             priceAgeT.text = "تحديث السعر: —"
             return
         }
-        val sec = (System.currentTimeMillis() - lastPxAt) / 1000
-        val span = if (sec >= 120) (sec / 60).toString() + " دقيقة" else sec.toString() + " ثانية"
-        priceAgeT.text = if (stale) "تحديث السعر: " + span + " · آخر سعر معروف" else "تحديث السعر: " + span
+        var sec = (System.currentTimeMillis() - lastPxAt) / 1000
+        if (sec < 0L) sec = 0L
+        priceAgeT.text = "تحديث السعر: " + sec + " ثانية" +
+            (if (noNew) " · آخر سعر معروف" else "")
     }
 
     private fun show(list: List<Sig.Cand>, feed: Feed, diag: String, bt: Bt.Stats, bt15: Bt.Stats,
@@ -1044,8 +1061,10 @@ class MainActivity : Activity() {
         val c15 = feed.c15
         val c1h = feed.c1h
         val stale = feed.stale
-        val use = if (stale) (lastCands ?: list) else list
-        if (!stale) lastCands = list
+        // The engines always work from the newest candles available: a late source is shown as a
+        // warning line, never used to hide the analysis or the best candidate.
+        val use = list
+        lastCands = list
 
         val px = feed.price ?: c5[c5.size - 1].c
         priceT.text = fmt(px)
@@ -1053,28 +1072,31 @@ class MainActivity : Activity() {
         else if (c5[c5.size - 1].c >= c5[c5.size - 1].o) Th.UP else Th.DN)
         val fp = feed.price
         if (fp != null) {
-            lastPx = fp
-            lastPxAt = feed.priceAt
-            paintQuoteAge(false)
-        } else {
-            lastPx = null
-            lastPxAt = 0L
-            paintQuoteAge(true)
+            notePrice(fp, feed.priceAt)
+        } else if (lastPxAt <= 0L) {
+            // No live quote yet: the newest candle's own time is the only honest clock there is.
+            notePrice(c5[c5.size - 1].c, c5[c5.size - 1].t)
         }
+        paintQuoteAge(fp == null)
         srcT.text = Fd.srcLine(feed)
         srcT.setTextColor(if (feed.bridge && !stale) Th.ACC else Th.MU)
         spreadT.text = Fd.spreadLine(feed)
         spreadT.setTextColor(if (feed.spreadBlock.isNotEmpty()) Th.ACC else Th.MU)
         if (stale) {
-            priceT.setTextColor(Th.MU)
-            priceAgeT.setTextColor(Th.ACC)
-            val sec = (System.currentTimeMillis() - c5[c5.size - 1].t) / 1000
-            priceAgeT.text = "بيانات قديمة: " + feed.staleWhy + " · آخر شمعة " + sec + " ثانية"
+            staleT.setTextColor(Th.ACC)
+            staleT.text = "بيانات متأخرة: " + feed.staleWhy + " · آخر شمعة عمرها " +
+                feed.lateMin + " دقيقة · التنبيهات موقوفة لحد ما ترجع"
+        } else if (feed.lateMin > 0) {
+            staleT.setTextColor(Th.MU)
+            staleT.text = "تأخير المصدر: آخر شمعة 5m عمرها " + feed.lateMin +
+                " دقيقة · التحليل شغال على آخر الشموع"
+        } else {
+            staleT.text = ""
         }
         val nowMs = System.currentTimeMillis()
         val ageSec = (nowMs - c5[c5.size - 1].t) / 1000
-        status.text = "آخر تحديث " + f.format(Date(nowMs)) + " · عمر آخر شمعة " + ageSec +
-            " ثانية · " + c5.size + " شمعة 5m"
+        status.text = "آخر تحديث " + f.format(Date(nowMs)) + " · عمر آخر شمعة " +
+            String.format(Locale.US, "%.1f", ageSec / 60.0) + " دقيقة · " + c5.size + " شمعة 5m"
         status.setTextColor(Th.MU)
 
         ctxT.text = Ctx.text(ctx)
@@ -1095,7 +1117,7 @@ class MainActivity : Activity() {
 
         val blockedByNews = News.blackout(news, nowMs)
         var ok: Sig.Cand? = null
-        if (blockedByNews == null && !stale) {
+        if (blockedByNews == null) {
             for (cd in use) {
                 if (cd.ok) {
                     ok = cd
@@ -1104,15 +1126,7 @@ class MainActivity : Activity() {
             }
         }
 
-        if (stale) {
-            topCard.background = Th.round(0xFF2A2410.toInt(), Th.CARD_EDGE, 18, this)
-            topT.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f)
-            topT.text = "بيانات قديمة"
-            topT.setTextColor(Th.ACC)
-            topSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            topSub.text = feed.staleWhy + "\nمفيش إشارات جديدة ولا تنبيهات لحد ما البيانات ترجع"
-            chart.setSignal(null, null, null, null, null)
-        } else if (blockedByNews != null) {
+        if (blockedByNews != null) {
             topCard.background = Th.round(0xFF2A2410.toInt(), Th.CARD_EDGE, 18, this)
             topT.setTextSize(TypedValue.COMPLEX_UNIT_SP, 32f)
             topT.text = "لا تداول"
@@ -1121,8 +1135,18 @@ class MainActivity : Activity() {
             topSub.text = "نافذة خبر قوي: " + blockedByNews.title + " - " + News.whenText(blockedByNews.at) +
                 "\nالمنع تلقائي قبل/بعد الخبر بـ45 دقيقة"
             chart.setSignal(null, null, null, null, null)
-        } else if (ok != null) {
-            val c = ok!!
+        } else if (use.isEmpty()) {
+            topCard.background = Th.round(0xFF2A2410.toInt(), Th.CARD_EDGE, 18, this)
+            topT.setTextSize(TypedValue.COMPLEX_UNIT_SP, 32f)
+            topT.text = "لا تداول"
+            topT.setTextColor(Th.ACC)
+            topSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+            topSub.text = "مفيش مرشحين على الشموع الحالية"
+            chart.setSignal(null, null, null, null, null)
+        } else {
+            // The best candidate is always on the card. When it is refused, the reasons sit under
+            // it as one line; a late source adds its own warning line instead of taking over.
+            val c = ok ?: use[0]
             topCard.background = Th.round(
                 if (c.dir == "buy") 0xFF0E2A20.toInt() else 0xFF2A1216.toInt(),
                 Th.CARD_EDGE, 18, this)
@@ -1130,25 +1154,17 @@ class MainActivity : Activity() {
             topT.text = (if (c.dir == "buy") "شراء " else "بيع ") + c.tf + " · " + c.structure
             topT.setTextColor(if (c.dir == "buy") Th.UP else Th.DN)
             topSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            topSub.text = "دخول " + fmt(c.entry) + " · وقف " + fmt(c.stop) + " (" +
-                fmt(abs(c.entry - c.stop)) + " نقطة)\n" +
-                "TP1 " + fmt(c.tp1) + " (" + Tune.TP1_LABEL + ") في " + c.eta1 + "\n" +
-                "TP2 " + fmt(c.tp2) + " (" + Tune.TP2_LABEL + ") في " + c.eta2 + "\n" +
-                "TP3 " + fmt(c.tp3) + " (" + Tune.TP3_LABEL + ") في " + c.eta3 + "\n" +
-                "عائد/مخاطرة " + fmt(c.rr) + " · الجودة " + c.score + "/100"
+            var sub = candidateText(c)
+            if (!c.ok) {
+                sub = sub + "\nمش مقبولة: " +
+                    (if (c.blockers.isEmpty()) "الجودة " + c.score + "/100"
+                    else c.blockers.joinToString(" · "))
+            }
+            if (stale) sub = sub + "\nبيانات متأخرة: التحليل على آخر شمعة متاحة"
+            topSub.text = sub
             stopE.setText(fmt(abs(c.entry - c.stop)))
             calcRun()
             chart.setSignal(c.entry, c.stop, c.tp1, c.tp2, c.tp3)
-        } else {
-            topCard.background = Th.round(0xFF2A2410.toInt(), Th.CARD_EDGE, 18, this)
-            topT.setTextSize(TypedValue.COMPLEX_UNIT_SP, 32f)
-            topT.text = "لا تداول"
-            topT.setTextColor(Th.ACC)
-            topSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
-            topSub.text = if (use.isEmpty()) "مفيش مرشحين"
-            else "أقوى مرشح " + use[0].score + "/100 · " +
-                (use[0].blockers.firstOrNull() ?: "الجودة أقل من المطلوب")
-            chart.setSignal(null, null, null, null, null)
         }
 
         val sb = StringBuilder()
@@ -1164,7 +1180,7 @@ class MainActivity : Activity() {
             sb.append(" | TP2 ").append(fmt(cd.tp2)).append(" في ").append(cd.eta2)
             sb.append(" | TP3 ").append(fmt(cd.tp3)).append(" في ").append(cd.eta3)
             sb.append("\n   ")
-            if (cd.ok && blockedByNews == null && !stale) sb.append("مقبولة")
+            if (cd.ok && blockedByNews == null) sb.append("مقبولة")
             else if (blockedByNews != null) sb.append("موقوفة بسبب خبر قوي")
             else sb.append("مرفوضة: ").append(cd.blockers.joinToString(" · "))
             sb.append("\n")
@@ -1192,17 +1208,31 @@ class MainActivity : Activity() {
             diagBox.addView(chip("مفيش موانع على أقوى مرشح", Th.MU))
         }
 
+        // Only a source that has really stopped silences a notification; a late one still alerts.
         if (!stale && blockedByNews == null) Notifier.maybe(this, use)
         chart.setData(c5)
-        if (stale) {
-            trackT.text = "التحليل متوقف: " + feed.staleWhy
-            rejT.text = "مفيش تسجيل جديد لحد ما البيانات ترجع"
-        } else {
-            logRefresh(use, c5, c15, c1h, blockedByNews == null)
-        }
+        logRefresh(use, c5, c15, c1h, blockedByNews == null)
         btn.isEnabled = true
         btn.text = "تحديث الآن"
         refreshing = false
+    }
+
+    /** A run of Latin and numbers pinned left-to-right, so RTL does not reverse it. */
+    private fun ltr(s: String): String = "\u202A" + s + "\u202C"
+
+    /** Entry, stop and the three targets, each target line kept in TP1, TP2, TP3 order. */
+    private fun candidateText(c: Sig.Cand): String {
+        val sb = StringBuilder()
+        sb.append("دخول ").append(fmt(c.entry)).append(" · وقف ").append(fmt(c.stop))
+        sb.append(" (").append(fmt(abs(c.entry - c.stop))).append(" نقطة)\n")
+        sb.append(ltr("TP1 " + fmt(c.tp1) + " (" + Tune.TP1_LABEL + ")"))
+        sb.append(" في ").append(c.eta1).append("\n")
+        sb.append(ltr("TP2 " + fmt(c.tp2) + " (" + Tune.TP2_LABEL + ")"))
+        sb.append(" في ").append(c.eta2).append("\n")
+        sb.append(ltr("TP3 " + fmt(c.tp3) + " (" + Tune.TP3_LABEL + ")"))
+        sb.append(" في ").append(c.eta3).append("\n")
+        sb.append("عائد/مخاطرة ").append(fmt(c.rr)).append(" · الجودة ").append(c.score).append("/100")
+        return sb.toString()
     }
 
     private fun logRefresh(list: List<Sig.Cand>, c5: List<C>, c15: List<C>, c1h: List<C>,

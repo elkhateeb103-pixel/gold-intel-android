@@ -80,10 +80,10 @@ object Fd {
                     price = t.bid
                     priceAt = t.time - offset
                 } else {
-                    bridgeWhy = "Ø§Ù„Ø¬Ø³Ø± Ø±Ø¬Ø¹ Ø´Ù…ÙˆØ¹ Ø£Ù‚Ù„ Ù…Ù† Ø§Ù„Ù…Ø·Ù„ÙˆØ¨"
+                    bridgeWhy = "الجسر رجع شموع أقل من المطلوب"
                 }
             } catch (e: Exception) {
-                bridgeWhy = e.message ?: "Ø§Ù„Ø¬Ø³Ø± Ù…Ø´ Ù…ØªØ§Ø"
+                bridgeWhy = e.message ?: "الجسر مش متاح"
             }
         }
 
@@ -102,8 +102,8 @@ object Fd {
                     priceAt = c5[c5.size - 1].t
                 }
             } catch (e: Exception) {
-                val m = e.message ?: "ÙØ´Ù„"
-                if (has) throw RuntimeException("Ø§Ù„Ø¬Ø³Ø±: " + bridgeWhy + " Â· Ø§Ù„Ø¨ÙŠØ§Ù†Ø§Øª Ø§Ù„Ø¹Ø§Ù…Ø©: " + m)
+                val m = e.message ?: "فشل"
+                if (has) throw RuntimeException("الجسر: " + bridgeWhy + " · البيانات العامة: " + m)
                 throw RuntimeException(m)
             }
         }
@@ -117,20 +117,20 @@ object Fd {
         if (bridgeOk) {
             if (lateMs > BRIDGE_LATE_MAX_MS) {
                 stale = true
-                why = "Ø¢Ø®Ø± Ø´Ù…Ø¹Ø© 5m Ø£Ù‚Ø¯Ù… Ù…Ù† Ø¯Ù‚ÙŠÙ‚ØªÙŠÙ†"
+                why = "آخر شمعة 5m أقدم من دقيقتين"
             }
             val tk = tick
             if (tk != null) {
                 val tAge = (now + offset) - tk.time
                 if (tAge > TICK_MAX_MS) {
                     stale = true
-                    why = if (why.isEmpty()) "ØªÙŠÙƒ Ø§Ù„Ø¬Ø³Ø± Ø£Ù‚Ø¯Ù… Ù…Ù† 30 Ø«Ø§Ù†ÙŠØ©"
-                    else why + " Â· ØªÙŠÙƒ Ø§Ù„Ø¬Ø³Ø± Ø£Ù‚Ø¯Ù… Ù…Ù† 30 Ø«Ø§Ù†ÙŠØ©"
+                    why = if (why.isEmpty()) "تيك الجسر أقدم من 30 ثانية"
+                    else why + " · تيك الجسر أقدم من 30 ثانية"
                 }
             }
         } else if (lateMs > PUBLIC_LATE_MAX_MS) {
             stale = true
-            why = "Ø¢Ø®Ø± Ø´Ù…Ø¹Ø© 5m Ø£Ù‚Ø¯Ù… Ù…Ù† 30 Ø¯Ù‚ÙŠÙ‚Ø©"
+            why = "آخر شمعة 5m أقدم من 30 دقيقة"
         }
 
         var spread = Double.NaN
@@ -141,11 +141,11 @@ object Fd {
             spread = tick.spread
             avg = Br.avg(ctx)
             if (!avg.isNaN() && spread > Br.SPREAD_MULT * avg) {
-                block = "Ø³Ø¨Ø±ÙŠØ¯ Ø¹Ø§Ù„ÙŠ: Ø§Ù„ØØ§Ù„ÙŠ " + fmt3(spread) + " ÙˆØ§Ù„Ù…ØªÙˆØ³Ø· " + fmt3(avg)
+                block = "سبريد عالي: الحالي " + fmt3(spread) + " والمتوسط " + fmt3(avg)
             }
             Br.push(ctx, spread)
         } else {
-            note = "ÙØØµ Ø§Ù„Ø³Ø¨Ø±ÙŠØ¯ ØºÙŠØ± Ù…ØªØ§Ø: Ù…ÙÙŠØ´ Ø¬Ø³Ø± MT5"
+            note = "فحص السبريد غير متاح: مفيش جسر MT5"
         }
 
         return Feed(
@@ -158,18 +158,18 @@ object Fd {
 
     fun srcLine(f: Feed): String {
         val sb = StringBuilder()
-        sb.append(if (f.bridge) "Ø§Ù„Ù…ØµØ¯Ø±: Ø¬Ø³Ø± MT5" else "Ø§Ù„Ù…ØµØ¯Ø±: Ø¨ÙŠØ§Ù†Ø§Øª Ø¹Ø§Ù…Ø©")
-        if (!f.bridge && f.bridgeError.isNotEmpty()) sb.append(" Â· ").append(f.bridgeError)
-        if (f.stale) sb.append(" Â· Ø¨ÙŠØ§Ù†Ø§Øª Ù‚Ø¯ÙŠÙ…Ø©")
+        sb.append(if (f.bridge) "المصدر: جسر MT5" else "المصدر: بيانات عامة")
+        if (!f.bridge && f.bridgeError.isNotEmpty()) sb.append(" · ").append(f.bridgeError)
+        if (f.stale) sb.append(" · بيانات قديمة")
         return sb.toString()
     }
 
     fun spreadLine(f: Feed): String {
         if (f.spread.isNaN()) return f.spreadNote
-        val sb = StringBuilder("Ø§Ù„Ø³Ø¨Ø±ÙŠØ¯ ").append(fmt3(f.spread))
-        if (f.spreadAvg.isNaN()) sb.append(" Â· Ø§Ù„Ù…ØªÙˆØ³Ø· Ù„Ø³Ù‡ Ù…Ø´ Ù…ØªØ§Ø")
-        else sb.append(" Â· Ù…ØªÙˆØ³Ø· Ø¢Ø®Ø± ").append(Br.SPREAD_WINDOW).append(": ").append(fmt3(f.spreadAvg))
-        if (f.spreadBlock.isNotEmpty()) sb.append(" Â· ").append(f.spreadBlock)
+        val sb = StringBuilder("السبريد ").append(fmt3(f.spread))
+        if (f.spreadAvg.isNaN()) sb.append(" · المتوسط لسه مش متاح")
+        else sb.append(" · متوسط آخر ").append(Br.SPREAD_WINDOW).append(": ").append(fmt3(f.spreadAvg))
+        if (f.spreadBlock.isNotEmpty()) sb.append(" · ").append(f.spreadBlock)
         return sb.toString()
     }
 }
@@ -203,7 +203,7 @@ object Gd {
             val atr = atrOf(cs)
             val px = f.price
             if (px != null && !atr.isNaN() && atr > 0.0 && abs(px - cd.entry) > 0.5 * atr) {
-                bl.add("Ø§Ù„Ø³Ø¹Ø± Ø¨Ø¹Ø¯ Ø¹Ù† Ø§Ù„Ø¯Ø®ÙˆÙ„")
+                bl.add("السعر بعد عن الدخول")
             }
             val ok = cd.ok && bl.size == cd.blockers.size
             out.add(Sig.Cand(
