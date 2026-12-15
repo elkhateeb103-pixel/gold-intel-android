@@ -568,8 +568,13 @@ class MainActivity : Activity() {
     private lateinit var scroll: ScrollView
     private lateinit var trackT: TextView
     private lateinit var rejT: TextView
+    private lateinit var techT: TextView
+    private lateinit var perfT: TextView
+    private lateinit var fileT: TextView
+    private lateinit var storeT: TextView
 
     private var report = ""
+    private var lastCsv = ""
     private var bridgeAcc: Bacc? = null
     private var lastCands: List<Sig.Cand>? = null
 
@@ -822,10 +827,27 @@ class MainActivity : Activity() {
         dlp.topMargin = Th.dp(this, 8)
         dg.addView(diagBox, dlp)
 
+        val tech = head("الفريمات والمستويات والجلسات")
+        techT = Th.text(this, "—", 11.5f, Th.TX)
+        techT.setPadding(0, Th.dp(this, 8), 0, 0)
+        tech.addView(techT)
+
         val tc = head("تتبع التوصيات - من الشموع نفسها")
         trackT = Th.text(this, "—", 11.5f, Th.TX)
         trackT.setPadding(0, Th.dp(this, 8), 0, 0)
         tc.addView(trackT)
+        perfT = Th.text(this, "—", 11.5f, Th.TX)
+        perfT.setPadding(0, Th.dp(this, 10), 0, 0)
+        tc.addView(perfT)
+        val expB = Th.action(this, "تصدير CSV")
+        expB.setOnClickListener { exportCsv() }
+        tc.addView(expB)
+        val shareB = Th.action(this, "مشاركة")
+        shareB.setOnClickListener { shareCsv() }
+        tc.addView(shareB)
+        fileT = Th.text(this, "الملف يتحفظ في مجلد التطبيق الخارجي", 10.5f, Th.MU)
+        fileT.setPadding(0, Th.dp(this, 6), 0, 0)
+        tc.addView(fileT)
 
         val jc = head("سجل المرفوض - الأسباب")
         rejT = Th.text(this, "—", 11.5f, Th.TX)
@@ -874,6 +896,9 @@ class MainActivity : Activity() {
             10.5f, Th.MU)
         bridgeT.setPadding(0, Th.dp(this, 8), 0, 0)
         brc.addView(bridgeT)
+        storeT = Th.text(this, "—", 10.5f, Th.MU)
+        storeT.setPadding(0, Th.dp(this, 8), 0, 0)
+        brc.addView(storeT)
 
         val rc = head("حاسبة المخاطرة USC")
         acctT = Th.text(this, "حساب الجسر غير متاح: الحاسبة شغالة بالرصيد المكتوب", 10.5f, Th.MU)
@@ -924,7 +949,7 @@ class MainActivity : Activity() {
             LinearLayout.LayoutParams.WRAP_CONTENT)
 
         addGroup(pc, topCard, nc, cc, foot)
-        addGroup(lc, bc, fc, dg, tc, jc, copyBtn, foot)
+        addGroup(lc, bc, fc, dg, tech, tc, jc, copyBtn, foot)
         addGroup(brc, rc, testBtn, bgBtn, btn, foot)
 
         val bar = LinearLayout(this)
@@ -961,7 +986,7 @@ class MainActivity : Activity() {
                 val diag = Ext.diag(f.c5, f.c15, f.c1h)
                 val bt = Bt.run(f.c5)
                 val bt15 = Bt.run(f.c15)
-                val ctx = Ctx.read()
+                val ctx = Ctx.readFull()
                 val news = News.load()
                 ui.post {
                     bridgeAcc = acc
@@ -1099,7 +1124,10 @@ class MainActivity : Activity() {
             String.format(Locale.US, "%.1f", ageSec / 60.0) + " دقيقة · " + c5.size + " شمعة 5m"
         status.setTextColor(Th.MU)
 
-        ctxT.text = Ctx.text(ctx)
+        ctxT.text = Ctx.text(ctx.filter { it.symbol != "SI=F" })
+        techT.text = Eight.techText(use, c5, c1h, px, ctx, nowMs)
+        perfT.text = Eight.perfText(Logs.all(this), nowMs)
+        storeT.text = Eight.settingsText(this)
         btT.text = Bt.report(bt) + "\n\n===== 15m (شهر) =====\n" + Bt.report(bt15)
         newsT.text = News.text(news, nowMs)
 
@@ -1204,12 +1232,19 @@ class MainActivity : Activity() {
                 j = j + 1
             }
         }
+        if (Eight.thinHour(nowMs)) diagBox.addView(chip(Eight.thinLine(), Th.ACC))
         if (diagBox.childCount == 0) {
             diagBox.addView(chip("مفيش موانع على أقوى مرشح", Th.MU))
         }
 
         // Only a source that has really stopped silences a notification; a late one still alerts.
-        if (!stale && blockedByNews == null) Notifier.maybe(this, use)
+        // A 5m candidate that fights the 1h bias never alerts, and neither does a thin 21-02 UTC hour.
+        if (!stale && blockedByNews == null) {
+            val bias = Eight.frameBias(c1h)
+            val safe = ArrayList<Sig.Cand>()
+            for (cd in use) if (!Eight.frameBlocked(cd, bias)) safe.add(cd)
+            Notifier.maybe(this, safe)
+        }
         chart.setData(c5)
         logRefresh(use, c5, c15, c1h, blockedByNews == null)
         btn.isEnabled = true
@@ -1251,6 +1286,38 @@ class MainActivity : Activity() {
         } catch (e: Exception) {
             trackT.text = "تعذر بناء التتبع: " + (e.message ?: "خطأ")
             rejT.text = "تعذر بناء سجل المرفوض"
+        }
+    }
+
+    private fun exportCsv() {
+        val path = Eight.writeCsv(this)
+        if (path == null) {
+            fileT.setTextColor(Th.ACC)
+            fileT.text = "التصدير فشل: مجلد الملفات الخارجي مش متاح"
+            return
+        }
+        lastCsv = path
+        fileT.setTextColor(Th.UP)
+        fileT.text = "الملف: " + path
+        status.text = "اتصدّر " + Logs.all(this).size + " إشارة إلى " + path
+    }
+
+    private fun shareCsv() {
+        val path = if (lastCsv.isNotEmpty() && Eight.exists(lastCsv)) lastCsv
+        else Eight.writeCsv(this)
+        if (path == null) {
+            fileT.setTextColor(Th.ACC)
+            fileT.text = "المشاركة مش ممكنة: مفيش ملف"
+            return
+        }
+        lastCsv = path
+        fileT.setTextColor(Th.TX)
+        fileT.text = "الملف: " + path
+        try {
+            Eight.share(this, path, "مشاركة ملف الإشارات")
+        } catch (e: Exception) {
+            fileT.setTextColor(Th.ACC)
+            fileT.text = "المشاركة فشلت: " + (e.message ?: "خطأ")
         }
     }
 
