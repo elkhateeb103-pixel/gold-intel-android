@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import java.util.ArrayList
 
 /** Signal notifications.
  *  Local notifications only: no push service, no server, no account.
@@ -114,7 +115,9 @@ object Notifier {
 }
 
 /** Polls the market in the background while the app is running a monitor.
- *  It computes the same engines as the screen: no shortcut, no cached guesses. */
+ *  It computes the same engines as the screen: no shortcut, no cached guesses.
+ *  The bridge, when it is set, is the source of the candles and the tick; the guards block a
+ *  candidate the way they do on the screen, and stale data never produces a notification. */
 class ScanService : Service() {
 
     private val ui = Handler(Looper.getMainLooper())
@@ -156,16 +159,14 @@ class ScanService : Service() {
     private fun work() {
         Thread {
             try {
-                val c5 = Net.candles("5m", "5d")
-                val c15 = Net.candles("15m", "1mo")
-                val c1h = Net.candles("1h", "2y")
-                val sp = Net.spot()
-                val tfs = listOf(Pair("5m", c5), Pair("15m", c15), Pair("1h", c1h))
+                val f = Fd.load(this)
+                val tfs = listOf(Pair("5m", f.c5), Pair("15m", f.c15), Pair("1h", f.c1h))
                 val all = ArrayList<Sig.Cand>()
-                all.addAll(Sig.scan(tfs, sp, 70))
-                all.addAll(Ext.strategies(tfs, sp, 70))
+                all.addAll(Sig.scan(tfs, f.price, 70))
+                all.addAll(Ext.strategies(tfs, f.price, 70))
                 all.sortByDescending { it.score }
-                Notifier.maybe(this, all)
+                val guarded = Gd.apply(f, all)
+                if (!f.stale) Notifier.maybe(this, guarded)
             } catch (e: Exception) {
                 Notifier.post(this, "انقطع الاتصال بالبيانات",
                     "المراقبة لسه شغالة وهتحاول تاني، لكن مفيش توصية بدون بيانات حية",
