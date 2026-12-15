@@ -28,5 +28,11 @@
             android:name=".ScanService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <provider
+            android:name=".ExportProvider"
+            android:authorities="ai.goldintel.files"
+            android:exported="false"
+            android:grantUriPermissions="true" />
     </application>
 </manifest>
