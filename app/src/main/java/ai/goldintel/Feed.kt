@@ -28,12 +28,20 @@ data class Feed(
     val spread: Double,
     val spreadAvg: Double,
     val spreadBlock: String,
-    val spreadNote: String
+    val spreadNote: String,
+    val c1m: List<C> = ArrayList<C>(),
+    val c30m: List<C> = ArrayList<C>(),
+    val c4h: List<C> = ArrayList<C>(),
+    val c1d: List<C> = ArrayList<C>()
 ) {
     /** 15.1: the candles of one timeframe, whatever card is asking for them. */
     fun series(tf: String): List<C> = when (tf) {
+        "1m" -> c1m
         "15m" -> c15
+        "30m" -> c30m
         "1h" -> c1h
+        "4h" -> c4h
+        "1d" -> c1d
         else -> c5
     }
 }
@@ -63,6 +71,7 @@ object Fd {
         var c5: List<C> = ArrayList<C>()
         var c15: List<C> = ArrayList<C>()
         var c1h: List<C> = ArrayList<C>()
+        var c1m: List<C> = ArrayList<C>()
         var price: Double? = null
         var priceAt = 0L
         var offset = 0L
@@ -73,6 +82,13 @@ object Fd {
                 val a5 = Br.candles(ctx, "5m", 500)
                 val a15 = Br.candles(ctx, "15m", 500)
                 val a1h = Br.candles(ctx, "1h", 500)
+                // 15.2: the minute bars come from the terminal only; without it the
+                // series stays empty and the page says so instead of guessing.
+                c1m = try {
+                    Br.candles(ctx, "1m", 500)
+                } catch (e: Exception) {
+                    ArrayList<C>()
+                }
                 if (a5.size >= 60 && a15.size >= 60 && a1h.size >= 60) {
                     tick = t
                     c5 = a5
@@ -140,6 +156,24 @@ object Fd {
             why = "آخر شمعة 5m أقدم من 30 دقيقة"
         }
 
+        // 15.2: the wider timeframes. 30m comes from the same feed, 4h is built from the
+        // hour bars above, and the day comes from the daily series already cached here.
+        var c30: List<C> = ArrayList<C>()
+        try {
+            c30 = Net.candles("30m", "1mo")
+        } catch (e: Exception) {
+            c30 = ArrayList<C>()
+        }
+        val c4h = Tf.resample(c1h, 4)
+        var c1d = Hist.cached(ctx, "1d")
+        if (c1d.size < 60) {
+            c1d = try {
+                Net.candles("1d", "2y")
+            } catch (e: Exception) {
+                Hist.cached(ctx, "1d")
+            }
+        }
+
         var spread = Double.NaN
         var avg = Double.NaN
         var block = ""
@@ -159,7 +193,8 @@ object Fd {
             c5 = c5, c15 = c15, c1h = c1h, price = price, priceAt = priceAt,
             bridge = bridgeOk, bridgeError = bridgeWhy, stale = stale, staleWhy = why,
             lateMin = lateMin, spread = spread, spreadAvg = avg, spreadBlock = block,
-            spreadNote = note
+            spreadNote = note,
+            c1m = c1m, c30m = c30, c4h = c4h, c1d = c1d
         )
     }
 
@@ -206,7 +241,7 @@ object Gd {
             val bl = ArrayList<String>()
             for (b in cd.blockers) bl.add(b)
             if (f.spreadBlock.isNotEmpty()) bl.add(f.spreadBlock)
-            val cs = if (cd.tf == "15m") f.c15 else if (cd.tf == "1h") f.c1h else f.c5
+            val cs = f.series(cd.tf)
             val atr = atrOf(cs)
             val px = f.price
             if (px != null && !atr.isNaN() && atr > 0.0 && abs(px - cd.entry) > 0.5 * atr) {

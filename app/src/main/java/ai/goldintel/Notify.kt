@@ -165,7 +165,12 @@ class ScanService : Service() {
         Thread {
             try {
                 val f = Fd.load(this)
-                val tfs = listOf(Pair("5m", f.c5), Pair("15m", f.c15), Pair("1h", f.c1h))
+                // 15.2: the background monitor watches the same timeframes the screen does.
+                val tfs = ArrayList<Pair<String, List<C>>>()
+                for (tf in Tf.LIST) {
+                    val cs = f.series(tf)
+                    if (cs.size >= 60) tfs.add(Pair(tf, cs))
+                }
                 val all = ArrayList<Sig.Cand>()
                 all.addAll(Sig.scan(tfs, f.price, 70))
                 all.addAll(Ext.strategies(tfs, f.price, 70))

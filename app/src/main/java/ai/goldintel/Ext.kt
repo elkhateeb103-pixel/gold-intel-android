@@ -610,11 +610,7 @@ object Ext {
         return loH.toString() + "-" + hiH + " ساعة"
     }
 
-    fun tfMinutes(tf: String): Int = when (tf) {
-        "1h" -> 60
-        "15m" -> 15
-        else -> 5
-    }
+    fun tfMinutes(tf: String): Int = Tf.minutes(tf)
 
     /** One bar's worth of setups: its ATR, the 60-bar range it sits in, and every idea the rules
      *  produce for that bar. The live scan and the historical replay in Prob.kt both come through
@@ -761,6 +757,8 @@ object Ext {
             val lo = bar.lo
             // 15.0: one structure read per timeframe, used by every idea on this bar.
             val zlv = Zn.levels(cs, price)
+            // 15.2: a wider bar is not late for being old: the limit follows the timeframe.
+            val ageLimit = if (tfMinutes(tf) > 30) (2 * tfMinutes(tf)).toDouble() else 30.0
             val age = (now - cs[n - 1].t) / 60000.0
             val vw = vwap(cs)
             val pats = patterns(cs, a)
@@ -824,7 +822,7 @@ object Ext {
                 if (g.thin) bl.add("سيولة آسيا ضعيفة")
                 if (g.newsTitle != null) bl.add("قرب خبر قوي: " + g.newsTitle)
                 if (sc < minScore) bl.add("الجودة " + sc + " أقل من " + minScore)
-                if (age > 30) bl.add("بيانات متأخرة")
+                if (age > ageLimit) bl.add("بيانات متأخرة")
 
                 out.add(Sig.Cand(tf, d, price, stop, tp1, tp2, tp3, rr, sc, bl.isEmpty(), bl,
                     strat, idea.third, strat,

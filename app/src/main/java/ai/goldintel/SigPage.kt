@@ -71,17 +71,16 @@ object SigPage {
         box.removeAllViews()
         for (c in shown) box.addView(card(host, c, probs[key(c)], news, at))
 
+        // 15.2: every timeframe the app reads is named here when its own history is too
+        // short to produce an idea, and the minute frame says why it is missing.
         var miss = ""
-        for (tf in listOf("5m", "15m", "1h")) {
+        for (tf in Tf.LIST) {
             val n = feed.series(tf).size
             if (n < 60) {
                 if (miss.isNotEmpty()) miss = miss + " · "
                 miss = miss + tf + ": بيانات غير كافية لهذا الفريم"
+                if (tf == "1m" && !feed.bridge) miss = miss + " (متاح مع جسر MT5 بس)"
             }
-        }
-        if (!feed.bridge) {
-            if (miss.isNotEmpty()) miss = miss + " · "
-            miss = miss + "1m: بيانات غير كافية لهذا الفريم - متاح مع جسر MT5 بس"
         }
         if (miss.isNotEmpty()) {
             val t = Th.text(host, miss, 10.5f, Th.MU)

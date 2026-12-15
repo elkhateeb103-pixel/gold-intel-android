@@ -260,7 +260,10 @@ object Sig {
             val a = Ind.last(Ind.atr(h, l, c, 14))
             if (a.isNaN() || a <= 0) continue
             val age = (System.currentTimeMillis() - cs[n - 1].t) / 60000.0
-            if (age > 90) continue
+            // 15.2: a 4h or daily bar is not stale for being hours old, so the window
+            // follows the timeframe instead of a flat 90 minutes.
+            val maxAge = if (Ext.tfMinutes(tf) > 30) 3.0 * Ext.tfMinutes(tf) else 90.0
+            if (age > maxAge) continue
             val price = if (spot != null && tf == "5m") spot else c[n - 1]
             val sw = swings(h, l)
             val hi = sw.first
@@ -1377,7 +1380,14 @@ class MainActivity : Activity() {
             try {
                 val f = Fd.load(this)
                 val acc = if (f.bridge) Br.account(this) else null
-                val tfs = listOf(Pair("5m", f.c5), Pair("15m", f.c15), Pair("1h", f.c1h))
+                // 15.2: every timeframe the app can read, each with its own ideas, its own
+                // probability sample and its own targets. A series shorter than the 60 bars
+                // an idea needs is left out here and named on the signals page.
+                val tfs = ArrayList<Pair<String, List<C>>>()
+                for (tf in Tf.LIST) {
+                    val cs = f.series(tf)
+                    if (cs.size >= 60) tfs.add(Pair(tf, cs))
+                }
                 val all = ArrayList<Sig.Cand>()
                 all.addAll(Sig.scan(tfs, f.price, Tune.MIN_SCORE))
                 all.addAll(Ext.strategies(tfs, f.price, Tune.MIN_SCORE))
@@ -1696,7 +1706,7 @@ class MainActivity : Activity() {
             Notifier.maybe(this, safe)
         }
         chart.setData(c5)
-        logRefresh(use, c5, c15, c1h, blockedByNews == null)
+        logRefresh(use, feed, blockedByNews == null)
         if (probLine.isNotEmpty()) report = report + "\n\n" + probLine
         btn.isEnabled = true
         btn.text = "تحديث الآن"
@@ -1745,13 +1755,14 @@ class MainActivity : Activity() {
         return sb.toString()
     }
 
-    private fun logRefresh(list: List<Sig.Cand>, c5: List<C>, c15: List<C>, c1h: List<C>,
-                           accepted: Boolean) {
+    private fun logRefresh(list: List<Sig.Cand>, feed: Feed, accepted: Boolean) {
         try {
+            // 15.2: the tracking walks whatever timeframe a stored signal belongs to.
             val byTf = HashMap<String, List<C>>()
-            byTf["5m"] = c5
-            byTf["15m"] = c15
-            byTf["1h"] = c1h
+            for (tf in Tf.LIST) {
+                val cs = feed.series(tf)
+                if (cs.size >= 60) byTf[tf] = cs
+            }
             val t = Logs.refresh(this, list, byTf, accepted)
             trackT.text = t.first + "\n\n" + t.second
             rejT.text = t.third
