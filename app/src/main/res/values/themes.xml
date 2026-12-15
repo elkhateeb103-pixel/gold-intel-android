@@ -14,6 +14,8 @@
         <item name="colorSurfaceVariant">@color/gold_surface_elev</item>
         <item name="colorOnSurfaceVariant">@color/gold_text_secondary</item>
         <item name="colorOutline">@color/gold_edge</item>
+        <item name="colorSecondaryContainer">@color/gold_surface_elev</item>
+        <item name="colorOnSecondaryContainer">@color/gold_accent</item>
         <item name="colorError">@color/gold_error</item>
         <item name="colorOnError">@color/gold_text</item>
         <item name="android:colorBackground">@color/gold_bg</item>

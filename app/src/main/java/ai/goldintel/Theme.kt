@@ -8,7 +8,12 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
 import android.util.TypedValue
 import android.view.Gravity
+import android.content.res.ColorStateList
 import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.card.MaterialCardView
 import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.animation.DecelerateInterpolator
 import android.widget.Button
@@ -197,17 +202,21 @@ object Th {
 
     /* ------------------------------------------------------------------ building blocks */
 
-    /** A card: the surface, the 16dp padding and the 12dp gap all come from the tokens. */
-    fun card(c: Context): LinearLayout {
-        val body = LinearLayout(c)
-        body.orientation = LinearLayout.VERTICAL
-        body.background = cardBg(c)
-        body.setPadding(dp(c, Sp.L), dp(c, Sp.L), dp(c, Sp.L), dp(c, Sp.L))
+    /** A card: a real MaterialCardView - 16dp radius, its own elevation and a 1dp edge - around
+     *  the same vertical body every card was already built on, so no call site changes. */
+    fun card(c: Context): MCard {
+        val card = MCard(c)
+        card.setCardBackgroundColor(SURFACE)
+        card.setCardElevation(dp(c, 3).toFloat())
+        card.setStrokeColor(CARD_EDGE)
+        card.setStrokeWidth(dp(c, 1))
+        card.setRadius(dp(c, Rad.CARD).toFloat())
+        card.content.setPadding(dp(c, Sp.L), dp(c, Sp.L), dp(c, Sp.L), dp(c, Sp.L))
         val lp = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         lp.topMargin = dp(c, Sp.M)
-        body.layoutParams = lp
-        return body
+        card.layoutParams = lp
+        return card
     }
 
     /** A section header: a small accent bar and the title at the headline size. */
@@ -267,18 +276,22 @@ object Th {
         return v
     }
 
-    /** The primary and ghost buttons: same height, same radius, pressed state included. */
-    fun action(c: Context, label: String, accent: Boolean = false): Button {
-        val b = Button(c)
+    /** The primary and ghost buttons: MaterialButton, same height, same radius, real states. */
+    fun action(c: Context, label: String, accent: Boolean = false): MaterialButton {
+        val b = MaterialButton(c)
         b.text = label
         b.isAllCaps = false
         b.setTextSize(TypedValue.COMPLEX_UNIT_SP, Ts.NUM_S)
         b.setTextColor(if (accent) ON_ACCENT else TEXT_PRIMARY)
         b.setTypeface(if (accent) sansBold() else sans())
-        b.background = press(
-            if (accent) ACCENT else SURFACE_ELEV,
-            if (accent) 0xFFD2A006.toInt() else 0xFF232F3B.toInt(),
-            if (accent) 0 else CARD_EDGE, Rad.CARD, c)
+        b.setCornerRadius(dp(c, Rad.CARD))
+        b.setInsetTop(0)
+        b.setInsetBottom(0)
+        b.backgroundTintList = ColorStateList.valueOf(if (accent) ACCENT else SURFACE_ELEV)
+        if (!accent) {
+            b.setStrokeWidth(dp(c, 1))
+            b.strokeColor = ColorStateList.valueOf(CARD_EDGE)
+        }
         b.stateListAnimator = null
         b.isClickable = true
         val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(c, 46))
@@ -358,5 +371,54 @@ object Th {
             v.scaleY = f
         }
         a.start()
+    }
+}
+
+/**
+ * The card the whole app draws with: a MaterialCardView (16dp radius, elevation, 1dp edge)
+ * wrapped around the vertical body the cards were always built on, so every addView call
+ * already written in the app lands in the same place it did before.
+ */
+class MCard(c: Context) : MaterialCardView(c) {
+
+    /** The vertical body: exactly what Th.card(c) used to return. */
+    val content: LinearLayout = LinearLayout(c)
+
+    init {
+        content.orientation = LinearLayout.VERTICAL
+        content.layoutDirection = LinearLayout.LAYOUT_DIRECTION_RTL
+        setContentPadding(0, 0, 0, 0)
+        super.addView(content, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
+    }
+
+    override fun addView(child: View) {
+        content.addView(child)
+    }
+
+    override fun addView(child: View, index: Int) {
+        content.addView(child)
+    }
+
+    override fun addView(child: View, params: ViewGroup.LayoutParams) {
+        content.addView(child, params)
+    }
+
+    override fun addView(child: View, index: Int, params: ViewGroup.LayoutParams) {
+        content.addView(child, params)
+    }
+
+    /** The glowing state of the best-candidate card: 2dp edge on the raised surface. */
+    fun glow(edge: Int) {
+        setCardBackgroundColor(Th.SURFACE_ELEV)
+        setStrokeColor(edge)
+        setStrokeWidth(Th.dp(context, 2))
+    }
+
+    /** Back to the plain surface with its 1dp edge. */
+    fun plain() {
+        setCardBackgroundColor(Th.SURFACE)
+        setStrokeColor(Th.CARD_EDGE)
+        setStrokeWidth(Th.dp(context, 1))
     }
 }
