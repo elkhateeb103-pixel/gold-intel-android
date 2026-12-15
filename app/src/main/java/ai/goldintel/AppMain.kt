@@ -1240,6 +1240,22 @@ class MainActivity : Activity() {
                 all.addAll(Ext.strategies(tfs, f.price, Tune.MIN_SCORE))
                 all.sortByDescending { it.score }
                 val guarded = Gd.apply(f, all)
+                var probLine = ""
+                try {
+                    var pick: Sig.Cand? = null
+                    var pi = 0
+                    while (pi < guarded.size) {
+                        if (guarded[pi].ok) {
+                            pick = guarded[pi]
+                            break
+                        }
+                        pi = pi + 1
+                    }
+                    if (pick == null && guarded.isNotEmpty()) pick = guarded[0]
+                    if (pick != null) probLine = Prob.text(pick, f.c5, f.c15, f.c1h)
+                } catch (e: Exception) {
+                    probLine = "الاحتمال التاريخي: غير متاح (" + (e.message ?: "خطأ") + ")"
+                }
                 val diag = Ext.diag(f.c5, f.c15, f.c1h)
                 val bt = Bt.run(f.c5)
                 val bt15 = Bt.run(f.c15)
@@ -1247,7 +1263,7 @@ class MainActivity : Activity() {
                 val news = News.load()
                 ui.post {
                     bridgeAcc = acc
-                    show(guarded, f, diag, bt, bt15, ctx, news)
+                    show(guarded, f, diag, bt, bt15, ctx, news, probLine)
                 }
             } catch (e: Exception) {
                 val m = e.message ?: "خطأ"
@@ -1337,7 +1353,7 @@ class MainActivity : Activity() {
     }
 
     private fun show(list: List<Sig.Cand>, feed: Feed, diag: String, bt: Bt.Stats, bt15: Bt.Stats,
-                     ctx: List<Ctx.Trend>, news: List<News.Event>) {
+                     ctx: List<Ctx.Trend>, news: List<News.Event>, probLine: String) {
         val f = SimpleDateFormat("HH:mm:ss", Locale.US)
         val c5 = feed.c5
         val c15 = feed.c15
@@ -1444,6 +1460,7 @@ class MainActivity : Activity() {
             topT.setTextColor(if (c.dir == "buy") Th.UP else Th.DN)
             topSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             var sub = candidateText(c) + Wt.breakdown(c)
+            if (probLine.isNotEmpty()) sub = sub + "\n" + probLine
             if (!c.ok) {
                 sub = sub + "\nمش مقبولة: " +
                     (if (c.blockers.isEmpty()) "الجودة " + c.score + "/100"
@@ -1508,6 +1525,7 @@ class MainActivity : Activity() {
         }
         chart.setData(c5)
         logRefresh(use, c5, c15, c1h, blockedByNews == null)
+        if (probLine.isNotEmpty()) report = report + "\n\n" + probLine
         btn.isEnabled = true
         btn.text = "تحديث الآن"
         refreshing = false
