@@ -11,8 +11,8 @@ android {
         applicationId = "ai.goldintel"
         minSdk = 23
         targetSdk = 34
-        versionCode = 44
-        versionName = "15.3"
+        versionCode = 45
+        versionName = "16.0"
     }
 
     buildTypes {

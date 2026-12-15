@@ -1359,6 +1359,10 @@ class MainActivity : Activity() {
     private lateinit var sigHead: TextView
     private lateinit var sigBox: LinearLayout
 
+    private lateinit var barPrice: TextView
+    private lateinit var srcDot: View
+    private lateinit var topKv: LinearLayout
+
     private var report = ""
     private var histLoading = false
     private var lastCsv = ""
@@ -1367,6 +1371,9 @@ class MainActivity : Activity() {
     private var snapFeed: Feed? = null
     private var snapNews: List<News.Event> = emptyList()
     private var snapAt = 0L
+    private var srcBridge = false
+    private var srcStale = false
+    private var dotCol = Int.MIN_VALUE
 
     private val tabs = ArrayList<TextView>()
     private val groups = ArrayList<ArrayList<View>>()
@@ -1447,48 +1454,20 @@ class MainActivity : Activity() {
         return e
     }
 
+    /** One card, one look: surface, padding, gap and header all come from the design system. */
     private fun head(caption: String): LinearLayout {
-        val body = LinearLayout(this)
-        body.orientation = LinearLayout.VERTICAL
-        body.background = Th.round(Th.CARD, Th.CARD_EDGE, 18, this)
-        body.setPadding(Th.dp(this, 16), Th.dp(this, 14), Th.dp(this, 16), Th.dp(this, 14))
-        val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT)
-        lp.topMargin = Th.dp(this, 10)
-        body.layoutParams = lp
-
-        val h = LinearLayout(this)
-        h.orientation = LinearLayout.HORIZONTAL
-        h.gravity = Gravity.CENTER_VERTICAL
-        val bar = View(this)
-        bar.setBackgroundColor(Th.ACC)
-        h.addView(bar, LinearLayout.LayoutParams(Th.dp(this, 3), Th.dp(this, 14)))
-        val cap = Th.text(this, "  " + caption, 11f, Th.MU)
-        h.addView(cap)
-        body.addView(h)
+        val body = Th.card(this)
+        body.addView(Th.sectionHeader(this, caption))
         return body
     }
 
-    private fun chip(text: String, color: Int): TextView {
-        val t = TextView(this)
-        t.text = text
-        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-        t.setTextColor(color)
-        t.setLineSpacing(0f, 1.1f)
-        t.setPadding(Th.dp(this, 10), Th.dp(this, 5), Th.dp(this, 10), Th.dp(this, 5))
-        t.background = Th.round(0xFF151D26.toInt(), color, 12, this)
-        return t
-    }
+    private fun chip(text: String, color: Int): TextView = Th.pill(this, text, color, false)
 
     private fun tab(label: String): TextView {
-        val t = TextView(this)
-        t.text = label
-        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-        t.gravity = Gravity.CENTER
-        t.setPadding(0, Th.dp(this, 11), 0, Th.dp(this, 11))
+        val t = Th.navTab(this, label, false)
         val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        lp.leftMargin = Th.dp(this, 4)
-        lp.rightMargin = Th.dp(this, 4)
+        lp.leftMargin = Th.dp(this, Th.Sp.XS)
+        lp.rightMargin = Th.dp(this, Th.Sp.XS)
         t.layoutParams = lp
         t.isClickable = true
         t.setOnClickListener { select(tabs.indexOf(t)) }
@@ -1501,6 +1480,7 @@ class MainActivity : Activity() {
         groups.add(g)
     }
 
+    /** Switching a tab: the new page cross-fades in, its cards rise one after the other. */
     private fun select(i: Int) {
         if (i < 0 || i >= groups.size || i == active) return
         active = i
@@ -1509,11 +1489,12 @@ class MainActivity : Activity() {
         var k = 0
         while (k < tabs.size) {
             val on = k == i
-            tabs[k].setTextColor(if (on) 0xFF12161B.toInt() else Th.MU)
-            tabs[k].background = if (on) Th.round(Th.ACC, 0, 14, this)
-            else Th.round(0xFF12161B.toInt(), Th.CARD_EDGE, 14, this)
+            Th.paintNavTab(tabs[k], on, this)
+            if (on) Th.pop(tabs[k])
             k = k + 1
         }
+        Th.fadeIn(content, 150L)
+        Th.revealAll(content, 8, 170L, 12L)
         scroll.scrollTo(0, 0)
     }
 
@@ -1529,22 +1510,40 @@ class MainActivity : Activity() {
     private fun build(): View {
         val outer = LinearLayout(this)
         outer.orientation = LinearLayout.VERTICAL
-        outer.setBackgroundColor(Th.BG)
-        outer.setPadding(Th.dp(this, 14), Th.dp(this, 26), Th.dp(this, 14), 0)
+        outer.background = Th.pageBg(this)
+        outer.setPadding(Th.dp(this, Th.Sp.L), Th.dp(this, Th.Sp.XL), Th.dp(this, Th.Sp.L), 0)
 
-        outer.addView(Th.text(this, "Gold Intelligence", 20f, Th.TX, true))
+        // The thin app bar: the app name, the live price, and one dot for where that price came from.
+        val appBar = LinearLayout(this)
+        appBar.orientation = LinearLayout.HORIZONTAL
+        appBar.gravity = Gravity.CENTER_VERTICAL
+        srcDot = View(this)
+        val dotLp = LinearLayout.LayoutParams(Th.dp(this, 9), Th.dp(this, 9))
+        dotLp.leftMargin = Th.dp(this, 1)
+        dotLp.rightMargin = Th.dp(this, 1)
+        srcDot.background = Th.dot(this, Th.MUTED)
+        appBar.addView(srcDot, dotLp)
+        val nameT = Th.label(this, "Gold Intelligence", Th.Ts.APPBAR, Th.TEXT_PRIMARY, true)
+        nameT.setPadding(Th.dp(this, Th.Sp.S), 0, 0, 0)
+        appBar.addView(nameT)
+        appBar.addView(View(this), LinearLayout.LayoutParams(0, Th.dp(this, 1), 1f))
+        barPrice = Th.number(this, "—", Th.Ts.NUM_M, Th.TEXT_PRIMARY, true)
+        appBar.addView(barPrice)
+        outer.addView(appBar)
+
         // The three targets are pinned left-to-right, so RTL does not reverse them on screen.
         val targets = "\u202A" + Tune.TP1_LABEL + " · " + Tune.TP2_LABEL + " · " +
             Tune.TP3_LABEL + "\u202C"
-        val sub = Th.text(this, "XAUUSD · حساب سنت · أهداف " + targets, 11.5f, Th.MU)
-        sub.setPadding(0, Th.dp(this, 6), 0, 0)
+        val sub = Th.caption(this, "XAUUSD · حساب سنت · أهداف " + targets,
+            Th.Ts.LABEL, Th.TEXT_SECONDARY)
+        sub.setPadding(0, Th.dp(this, Th.Sp.XS), 0, 0)
         outer.addView(sub)
-        status = Th.text(this, "بيتم التحميل…", 10.5f, Th.MU)
-        status.setPadding(0, Th.dp(this, 6), 0, 0)
+        status = Th.caption(this, "بيتم التحميل…", Th.Ts.CAPTION, Th.TEXT_SECONDARY)
+        status.setPadding(0, Th.dp(this, Th.Sp.XS), 0, 0)
         outer.addView(status)
 
         scroll = ScrollView(this)
-        scroll.setBackgroundColor(Th.BG)
+        scroll.setBackgroundColor(0)
         scroll.layoutDirection = View.LAYOUT_DIRECTION_RTL
         content = LinearLayout(this)
         content.orientation = LinearLayout.VERTICAL
@@ -1555,9 +1554,8 @@ class MainActivity : Activity() {
         outer.addView(scroll, svlp)
 
         val pc = head("السعر اللحظي")
-        priceT = Th.text(this, "—", 33f, Th.TX, true)
-        priceT.setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
-        priceT.setPadding(0, Th.dp(this, 6), 0, 0)
+        priceT = Th.number(this, "—", Th.Ts.NUM_XL, Th.TEXT_PRIMARY, true)
+        priceT.setPadding(0, Th.dp(this, Th.Sp.S), 0, 0)
         pc.addView(priceT)
         priceAgeT = Th.text(this, "تحديث السعر: —", 10.5f, Th.MU)
         priceAgeT.setPadding(0, Th.dp(this, 4), 0, 0)
@@ -1650,10 +1648,13 @@ class MainActivity : Activity() {
         topT = Th.text(this, "…", 21f, Th.ACC, true)
         topT.setPadding(0, Th.dp(this, 6), 0, 0)
         topCard.addView(topT)
-        topSub = Th.text(this, "—", 12.5f, Th.TX)
-        topSub.setTypeface(Typeface.MONOSPACE)
-        topSub.setPadding(0, Th.dp(this, 8), 0, 0)
+        topSub = Th.label(this, "—", Th.Ts.BODY, Th.TEXT_PRIMARY)
+        topSub.setPadding(0, Th.dp(this, Th.Sp.S), 0, 0)
         topCard.addView(topSub)
+        // The best candidate's numbers, one row each: label on the right, value pinned left.
+        topKv = LinearLayout(this)
+        topKv.orientation = LinearLayout.VERTICAL
+        topCard.addView(topKv)
 
         autoCard = head("تحليل آلي - من القيم المحسوبة")
 
@@ -1848,9 +1849,14 @@ class MainActivity : Activity() {
         addGroup(brc, rc, testBtn, bgBtn, btn, foot)
         addGroup(sg, foot)
 
+        val nav = LinearLayout(this)
+        nav.orientation = LinearLayout.VERTICAL
+        nav.background = Th.round(Th.SURFACE, 0, 0, this)
+        nav.addView(Th.divider(this))
         val bar = LinearLayout(this)
         bar.orientation = LinearLayout.HORIZONTAL
-        bar.setPadding(0, Th.dp(this, 6), 0, Th.dp(this, 10))
+        bar.setPadding(Th.dp(this, Th.Sp.XS), Th.dp(this, Th.Sp.S),
+            Th.dp(this, Th.Sp.XS), Th.dp(this, Th.Sp.S))
         val names = arrayListOf("نظرة", "تحليل", "مخاطرة", "التوصيات")
         var i = 0
         while (i < names.size) {
@@ -1859,7 +1865,8 @@ class MainActivity : Activity() {
             bar.addView(t)
             i = i + 1
         }
-        outer.addView(bar)
+        nav.addView(bar)
+        outer.addView(nav)
 
         select(0)
         histGo(false)
@@ -2002,6 +2009,7 @@ class MainActivity : Activity() {
                     priceT.text = fmt(s)
                     srcT.text = if (viaBridge) "المصدر: جسر MT5" else "المصدر: بيانات عامة"
                     srcT.setTextColor(if (viaBridge) Th.ACC else Th.MU)
+                    srcBridge = viaBridge
                     if (prev != null && s > prev) {
                         priceT.setTextColor(Th.UP)
                         flash(flashUp)
@@ -2018,6 +2026,7 @@ class MainActivity : Activity() {
                     priceT.setTextColor(Th.MU)
                     paintQuoteAge(true)
                 }
+                paintBar()
             }
         }.start()
     }
@@ -2072,6 +2081,9 @@ class MainActivity : Activity() {
         paintQuoteAge(fp == null)
         srcT.text = Fd.srcLine(feed)
         srcT.setTextColor(if (feed.bridge && !stale) Th.ACC else Th.MU)
+        srcBridge = feed.bridge && !stale
+        srcStale = stale
+        paintBar()
         spreadT.text = Fd.spreadLine(feed)
         spreadT.setTextColor(if (feed.spreadBlock.isNotEmpty()) Th.ACC else Th.MU)
         if (stale) {
@@ -2131,7 +2143,7 @@ class MainActivity : Activity() {
         }
 
         if (blockedByNews != null) {
-            topCard.background = Th.round(0xFF2A2410.toInt(), Th.CARD_EDGE, 18, this)
+            topCard.background = Th.glow(this, Th.ACCENT)
             topT.setTextSize(TypedValue.COMPLEX_UNIT_SP, 32f)
             topT.text = "لا تداول"
             topT.setTextColor(Th.ACC)
@@ -2139,26 +2151,26 @@ class MainActivity : Activity() {
             topSub.text = "نافذة خبر قوي: " + blockedByNews.title + " - " + News.whenText(blockedByNews.at) +
                 "\nالمنع تلقائي قبل/بعد الخبر بـ45 دقيقة"
             chart.setSignal(null, null, null, null, null)
+            topKv.removeAllViews()
         } else if (use.isEmpty()) {
-            topCard.background = Th.round(0xFF2A2410.toInt(), Th.CARD_EDGE, 18, this)
+            topCard.background = Th.glow(this, Th.ACCENT)
             topT.setTextSize(TypedValue.COMPLEX_UNIT_SP, 32f)
             topT.text = "لا تداول"
             topT.setTextColor(Th.ACC)
             topSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
             topSub.text = "مفيش مرشحين على الشموع الحالية"
             chart.setSignal(null, null, null, null, null)
+            topKv.removeAllViews()
         } else {
             // The best candidate is always on the card. When it is refused, the reasons sit under
             // it as one line; a late source adds its own warning line instead of taking over.
             val c = ok ?: use[0]
-            topCard.background = Th.round(
-                if (c.dir == "buy") 0xFF0E2A20.toInt() else 0xFF2A1216.toInt(),
-                Th.CARD_EDGE, 18, this)
+            topCard.background = Th.glow(this, if (c.dir == "buy") Th.UP else Th.DN)
             topT.setTextSize(TypedValue.COMPLEX_UNIT_SP, 21f)
             topT.text = (if (c.dir == "buy") "شراء " else "بيع ") + c.tf + " · " + c.structure
             topT.setTextColor(if (c.dir == "buy") Th.UP else Th.DN)
             topSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            var sub = candidateText(c) + Wt.breakdown(c)
+            var sub = Wt.breakdown(c).trim()
             if (probLine.isNotEmpty()) sub = sub + "\n" + probLine
             if (!c.ok) {
                 sub = sub + "\nمش مقبولة: " +
@@ -2167,6 +2179,7 @@ class MainActivity : Activity() {
             }
             if (stale) sub = sub + "\nبيانات متأخرة: التحليل على آخر شمعة متاحة"
             topSub.text = sub
+            fillTopKv(c)
             stopE.setText(fmt(abs(c.entry - c.stop)))
             calcRun()
             chart.setSignal(c.entry, c.stop, c.tp1, c.tp2, c.tp3, c.dir, c.score)
@@ -2240,6 +2253,8 @@ class MainActivity : Activity() {
         btn.isEnabled = true
         btn.text = "تحديث الآن"
         refreshing = false
+        // The first time a card appears after a refresh it fades in and rises 8dp.
+        Th.revealAll(content, 8, 170L, 18L)
     }
 
     /**
@@ -2262,26 +2277,32 @@ class MainActivity : Activity() {
         }
     }
 
-    /** A run of Latin and numbers pinned left-to-right, so RTL does not reverse it. */
-    private fun ltr(s: String): String = "\u202A" + s + "\u202C"
+    /** The best candidate's numbers as key-value rows: every number the card showed, kept. */
+    private fun fillTopKv(c: Sig.Cand) {
+        topKv.removeAllViews()
+        topKv.addView(Th.kvRow(this, "دخول", Zn.line(c.entryLo, c.entryHi, c.entry), Th.TEXT_PRIMARY))
+        topKv.addView(Th.kvRow(this, "وقف", fmt(c.stop), Th.DN,
+            fmt(abs(c.entry - c.stop)) + " نقطة"))
+        topKv.addView(Th.kvRow(this, "هدف 1", Zn.line(c.tp1Lo, c.tp1Hi, c.tp1), Th.ACCENT,
+            "TP1 " + Tune.TP1_LABEL + " · " + c.eta1))
+        topKv.addView(Th.kvRow(this, "هدف 2", Zn.line(c.tp2Lo, c.tp2Hi, c.tp2), Th.ACCENT,
+            "TP2 " + Tune.TP2_LABEL + " · " + c.eta2))
+        topKv.addView(Th.kvRow(this, "هدف 3", Zn.line(c.tp3Lo, c.tp3Hi, c.tp3), Th.ACCENT,
+            "TP3 " + Tune.TP3_LABEL + " · " + c.eta3))
+        topKv.addView(Th.kvRow(this, "عائد/مخاطرة", fmt(c.rr), Th.TEXT_PRIMARY,
+            "الجودة " + c.score + "/100"))
+    }
 
-    /** Entry, stop and the three targets, each target line kept in TP1, TP2, TP3 order. */
-    private fun candidateText(c: Sig.Cand): String {
-        val sb = StringBuilder()
-        sb.append("منطقة الدخول ").append(Zn.line(c.entryLo, c.entryHi, c.entry))
-        sb.append("\nوقف ").append(fmt(c.stop))
-        sb.append(" (").append(fmt(abs(c.entry - c.stop))).append(" نقطة)\n")
-        sb.append(ltr("TP1 " + Tune.TP1_LABEL + " · "))
-        sb.append("منطقة الهدف الأول ").append(Zn.line(c.tp1Lo, c.tp1Hi, c.tp1))
-        sb.append(" · في ").append(c.eta1).append("\n")
-        sb.append(ltr("TP2 " + Tune.TP2_LABEL + " · "))
-        sb.append("منطقة الهدف التاني ").append(Zn.line(c.tp2Lo, c.tp2Hi, c.tp2))
-        sb.append(" · في ").append(c.eta2).append("\n")
-        sb.append(ltr("TP3 " + Tune.TP3_LABEL + " · "))
-        sb.append("منطقة الهدف التالت ").append(Zn.line(c.tp3Lo, c.tp3Hi, c.tp3))
-        sb.append(" · في ").append(c.eta3).append("\n")
-        sb.append("عائد/مخاطرة ").append(fmt(c.rr)).append(" · الجودة ").append(c.score).append("/100")
-        return sb.toString()
+    /** The thin app bar mirrors the price on screen and colours the source dot. */
+    private fun paintBar() {
+        barPrice.text = priceT.text
+        barPrice.setTextColor(priceT.currentTextColor)
+        val col = if (srcStale) Th.WARN else if (srcBridge) Th.UP else Th.MUTED
+        // The dot only repaints when its colour actually changes, so the 3s ticker stays cheap.
+        if (col != dotCol) {
+            dotCol = col
+            srcDot.background = Th.dot(this, col)
+        }
     }
 
     private fun logRefresh(list: List<Sig.Cand>, feed: Feed, accepted: Boolean) {
