@@ -22,7 +22,17 @@ data class SigRec(
     val tp3: Double,
     val score: Int,
     var state: String,
-    var entryTouched: Boolean
+    var entryTouched: Boolean,
+    // 15.0: the zones this signal was issued with. A record stored before them has none
+    // and keeps the single-price rule it was created under.
+    val entryLo: Double = Double.NaN,
+    val entryHi: Double = Double.NaN,
+    val tp1Lo: Double = Double.NaN,
+    val tp1Hi: Double = Double.NaN,
+    val tp2Lo: Double = Double.NaN,
+    val tp2Hi: Double = Double.NaN,
+    val tp3Lo: Double = Double.NaN,
+    val tp3Hi: Double = Double.NaN
 )
 
 /** One rejected candidate, kept with the reasons it was rejected. */
@@ -87,7 +97,15 @@ object Logs {
                         o.optDouble("tp3", 0.0),
                         o.optInt("score", 0),
                         o.optString("state", PENDING),
-                        o.optBoolean("entryTouched", false)
+                        o.optBoolean("entryTouched", false),
+                        o.optDouble("entryLo", Double.NaN),
+                        o.optDouble("entryHi", Double.NaN),
+                        o.optDouble("tp1Lo", Double.NaN),
+                        o.optDouble("tp1Hi", Double.NaN),
+                        o.optDouble("tp2Lo", Double.NaN),
+                        o.optDouble("tp2Hi", Double.NaN),
+                        o.optDouble("tp3Lo", Double.NaN),
+                        o.optDouble("tp3Hi", Double.NaN)
                     ))
                 }
                 i = i + 1
@@ -115,6 +133,14 @@ object Logs {
             o.put("score", s.score)
             o.put("state", s.state)
             o.put("entryTouched", s.entryTouched)
+            o.put("entryLo", s.entryLo)
+            o.put("entryHi", s.entryHi)
+            o.put("tp1Lo", s.tp1Lo)
+            o.put("tp1Hi", s.tp1Hi)
+            o.put("tp2Lo", s.tp2Lo)
+            o.put("tp2Hi", s.tp2Hi)
+            o.put("tp3Lo", s.tp3Lo)
+            o.put("tp3Hi", s.tp3Hi)
             arr.put(o)
         }
         prefs(c).edit().putString(K_SIG, arr.toString()).apply()
@@ -176,12 +202,22 @@ object Logs {
         var touched = false
         var seen = false
         var state = ""
+        // 15.0: the entry is filled when a bar trades anywhere inside its zone, and a
+        // target is reached on the inner edge of its zone, the side price gets to first.
+        val zoned = !s.entryLo.isNaN() && !s.entryHi.isNaN()
+        val g1 = Zn.inner(Zn.B(s.tp1Lo, s.tp1Hi), buy, s.tp1)
+        val g2 = Zn.inner(Zn.B(s.tp2Lo, s.tp2Hi), buy, s.tp2)
+        val g3 = Zn.inner(Zn.B(s.tp3Lo, s.tp3Hi), buy, s.tp3)
         for (k in cs) {
             if (k.t <= s.createdAt) continue
             seen = true
             if (s.entry > 0) {
-                if (buy && k.l <= s.entry) touched = true
-                if (!buy && k.h >= s.entry) touched = true
+                if (zoned) {
+                    if (k.h >= s.entryLo && k.l <= s.entryHi) touched = true
+                } else {
+                    if (buy && k.l <= s.entry) touched = true
+                    if (!buy && k.h >= s.entry) touched = true
+                }
             }
             val hitStop = if (buy) k.l <= s.stop else k.h >= s.stop
             if (hitStop) {
@@ -190,13 +226,13 @@ object Logs {
             }
             var tgt = ""
             if (buy) {
-                if (s.tp3 > 0 && k.h >= s.tp3) tgt = "tp3"
-                else if (s.tp2 > 0 && k.h >= s.tp2) tgt = "tp2"
-                else if (s.tp1 > 0 && k.h >= s.tp1) tgt = "tp1"
+                if (s.tp3 > 0 && k.h >= g3) tgt = "tp3"
+                else if (s.tp2 > 0 && k.h >= g2) tgt = "tp2"
+                else if (s.tp1 > 0 && k.h >= g1) tgt = "tp1"
             } else {
-                if (s.tp3 > 0 && k.l <= s.tp3) tgt = "tp3"
-                else if (s.tp2 > 0 && k.l <= s.tp2) tgt = "tp2"
-                else if (s.tp1 > 0 && k.l <= s.tp1) tgt = "tp1"
+                if (s.tp3 > 0 && k.l <= g3) tgt = "tp3"
+                else if (s.tp2 > 0 && k.l <= g2) tgt = "tp2"
+                else if (s.tp1 > 0 && k.l <= g1) tgt = "tp1"
             }
             if (tgt.isNotEmpty()) {
                 state = tgt
@@ -259,7 +295,9 @@ object Logs {
                 if (sigIds.contains(id)) continue
                 sigIds.add(id)
                 sigs.add(SigRec(id, now, cd.tf, cd.dir, strat, cd.entry, cd.stop,
-                    cd.tp1, cd.tp2, cd.tp3, cd.score, PENDING, false))
+                    cd.tp1, cd.tp2, cd.tp3, cd.score, PENDING, false,
+                    cd.entryLo, cd.entryHi, cd.tp1Lo, cd.tp1Hi,
+                    cd.tp2Lo, cd.tp2Hi, cd.tp3Lo, cd.tp3Hi))
             } else {
                 val id = "R|" + cd.tf + "|" + cd.dir + "|" + strat + "|" + bucket
                 if (rejIds.contains(id)) continue
@@ -308,7 +346,7 @@ object Logs {
             sb.append("\n")
             sb.append(f.format(Date(s.createdAt))).append(" · ").append(s.tf)
             sb.append(" · ").append(side(s.dir))
-            sb.append(" · دخول ").append(fmt(s.entry))
+            sb.append(" · دخول ").append(Zn.compact(s.entryLo, s.entryHi, s.entry))
             sb.append(" · ").append(statusLabel(s.state))
             i = i - 1
             k = k + 1

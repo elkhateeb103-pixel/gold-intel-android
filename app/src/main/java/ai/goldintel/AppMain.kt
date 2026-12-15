@@ -193,7 +193,11 @@ object Sig {
                     val factorsAgainst: List<String> = emptyList(),
                     val missing: List<String> = emptyList(),
                     val forSum: Int = 0, val againstSum: Int = 0,
-                    val avail: Int = 0, val forCount: Int = 0, val againstCount: Int = 0)
+                    val avail: Int = 0, val forCount: Int = 0, val againstCount: Int = 0,
+                    val entryLo: Double = Double.NaN, val entryHi: Double = Double.NaN,
+                    val tp1Lo: Double = Double.NaN, val tp1Hi: Double = Double.NaN,
+                    val tp2Lo: Double = Double.NaN, val tp2Hi: Double = Double.NaN,
+                    val tp3Lo: Double = Double.NaN, val tp3Hi: Double = Double.NaN)
 
     fun view(tf: String, cs: List<C>): V {
         val n = cs.size
@@ -281,6 +285,8 @@ object Sig {
                 m = m + 1
             }
             val pd = if (price > (rHigh + rLow) / 2) "premium" else "discount"
+            // 15.0: one structure read per timeframe, used by both directions.
+            val zlv = Zn.levels(cs, price)
 
             var bos = ""
             if (hi.isNotEmpty()) {
@@ -352,7 +358,12 @@ object Sig {
                     factorsFor = wres.forIt, factorsAgainst = wres.against,
                     missing = wres.missing, forSum = wres.forSum, againstSum = wres.againstSum,
                     avail = wres.avail, forCount = wres.forCount,
-                    againstCount = wres.againstCount))
+                    againstCount = wres.againstCount,
+                    entryLo = Zn.band(price, a, zlv.above, zlv.below).lo,
+                    entryHi = Zn.band(price, a, zlv.above, zlv.below).hi,
+                    tp1Lo = Zn.target(tp1, a).lo, tp1Hi = Zn.target(tp1, a).hi,
+                    tp2Lo = Zn.target(tp2, a).lo, tp2Hi = Zn.target(tp2, a).hi,
+                    tp3Lo = Zn.target(tp3, a).lo, tp3Hi = Zn.target(tp3, a).hi))
             }
         }
         out.sortByDescending { it.score }
@@ -417,6 +428,21 @@ class ChartView(ctx: Activity) : View(ctx) {
     }
     private val chip = Paint().apply { isAntiAlias = true }
 
+    /** 15.0: the shaded fill of an entry or target zone. */
+    private val bandFill = Paint().apply {
+        isAntiAlias = true
+        style = Paint.Style.FILL
+    }
+
+    private var sEntryLo = Double.NaN
+    private var sEntryHi = Double.NaN
+    private var sTp1Lo = Double.NaN
+    private var sTp1Hi = Double.NaN
+    private var sTp2Lo = Double.NaN
+    private var sTp2Hi = Double.NaN
+    private var sTp3Lo = Double.NaN
+    private var sTp3Hi = Double.NaN
+
     /** 11.0: every annotation layer on or off, and the choice is kept across restarts. */
     var showAnalysis: Boolean = readOn()
         set(v) {
@@ -450,6 +476,20 @@ class ChartView(ctx: Activity) : View(ctx) {
         sTp3 = tp3
         sDir = dir
         sScore = score
+        invalidate()
+    }
+
+    /** 15.0: the zones of the same candidate, drawn as shaded bands over the candles. */
+    fun setZones(entryLo: Double?, entryHi: Double?, tp1Lo: Double?, tp1Hi: Double?,
+                 tp2Lo: Double?, tp2Hi: Double?, tp3Lo: Double?, tp3Hi: Double?) {
+        sEntryLo = entryLo ?: Double.NaN
+        sEntryHi = entryHi ?: Double.NaN
+        sTp1Lo = tp1Lo ?: Double.NaN
+        sTp1Hi = tp1Hi ?: Double.NaN
+        sTp2Lo = tp2Lo ?: Double.NaN
+        sTp2Hi = tp2Hi ?: Double.NaN
+        sTp3Lo = tp3Lo ?: Double.NaN
+        sTp3Hi = tp3Hi ?: Double.NaN
         invalidate()
     }
 
@@ -508,11 +548,12 @@ class ChartView(ctx: Activity) : View(ctx) {
             drawSwings(canvas, w, hh, lo, span, slot, a)
             drawBos(canvas, w, hh, lo, span, slot, a)
         }
-        level(canvas, w, hh, lo, span, sEntry, Th.ACC, "E")
+        // 15.0: the entry and every target are bands; the stop stays one decisive line.
+        zone(canvas, w, hh, lo, span, sEntryLo, sEntryHi, sEntry, Th.ACC, "دخول")
         level(canvas, w, hh, lo, span, sStop, Th.DN, "SL")
-        level(canvas, w, hh, lo, span, sTp1, Th.UP, "TP1")
-        level(canvas, w, hh, lo, span, sTp2, Th.UP, "TP2")
-        level(canvas, w, hh, lo, span, sTp3, Th.UP, "TP3")
+        zone(canvas, w, hh, lo, span, sTp1Lo, sTp1Hi, sTp1, Th.UP, "هدف 1")
+        zone(canvas, w, hh, lo, span, sTp2Lo, sTp2Hi, sTp2, Th.UP, "هدف 2")
+        zone(canvas, w, hh, lo, span, sTp3Lo, sTp3Hi, sTp3, Th.UP, "هدف 3")
         if (a != null) drawChip(canvas, w, hh, lo, span)
     }
 
@@ -671,6 +712,30 @@ class ChartView(ctx: Activity) : View(ctx) {
         if (y < topEdge) return topEdge
         if (y > botEdge) return botEdge
         return y
+    }
+
+    /**
+     * 15.0: one zone as a shaded band on the same price-to-y mapping as everything else,
+     * with a hairline at the midpoint number. A candidate stored before the zones has no
+     * band and falls back to the single dashed line it always had.
+     */
+    private fun zone(canvas: Canvas, w: Float, hgt: Float, lo: Double, span: Double,
+                     zLo: Double, zHi: Double, mid: Double?, color: Int, name: String) {
+        if (mid == null || mid.isNaN()) return
+        if (zLo.isNaN() || zHi.isNaN() || !(zHi > zLo)) {
+            level(canvas, w, hgt, lo, span, mid, color, name)
+            return
+        }
+        val yTop = yv(zHi, lo, span, hgt)
+        val yBot = yv(zLo, lo, span, hgt)
+        bandFill.color = (color and 0x00FFFFFF) or 0x33000000
+        canvas.drawRect(0f, yTop, w, yBot, bandFill)
+        val ym = yv(mid, lo, span, hgt)
+        dash.color = color
+        canvas.drawLine(0f, ym, w, ym, dash)
+        tag.color = color
+        canvas.drawText(name + " " + fmt(zLo) + " – " + fmt(zHi), 4f * dens,
+            ty(ym - 3f * dens, hgt), tag)
     }
 
     private fun level(canvas: Canvas, w: Float, hgt: Float, lo: Double, span: Double,
@@ -1539,6 +1604,8 @@ class MainActivity : Activity() {
             stopE.setText(fmt(abs(c.entry - c.stop)))
             calcRun()
             chart.setSignal(c.entry, c.stop, c.tp1, c.tp2, c.tp3, c.dir, c.score)
+            chart.setZones(c.entryLo, c.entryHi, c.tp1Lo, c.tp1Hi,
+                c.tp2Lo, c.tp2Hi, c.tp3Lo, c.tp3Hi)
         }
 
         val sb = StringBuilder()
@@ -1549,10 +1616,18 @@ class MainActivity : Activity() {
             sb.append(if (cd.dir == "buy") "شراء " else "بيع ").append(cd.tf)
             sb.append(" · ").append(cd.structure)
             sb.append(" · ").append(cd.score).append("/100")
-            sb.append("\n   دخول ").append(fmt(cd.entry)).append(" · وقف ").append(fmt(cd.stop))
-            sb.append("\n   TP1 ").append(fmt(cd.tp1)).append(" في ").append(cd.eta1)
-            sb.append(" | TP2 ").append(fmt(cd.tp2)).append(" في ").append(cd.eta2)
-            sb.append(" | TP3 ").append(fmt(cd.tp3)).append(" في ").append(cd.eta3)
+            sb.append("\n   دخول ")
+                .append(Zn.compact(cd.entryLo, cd.entryHi, cd.entry))
+            sb.append(" · وقف ").append(fmt(cd.stop))
+            sb.append("\n   هدف 1 ")
+                .append(Zn.compact(cd.tp1Lo, cd.tp1Hi, cd.tp1))
+            sb.append(" في ").append(cd.eta1)
+            sb.append(" | هدف 2 ")
+                .append(Zn.compact(cd.tp2Lo, cd.tp2Hi, cd.tp2))
+            sb.append(" في ").append(cd.eta2)
+            sb.append(" | هدف 3 ")
+                .append(Zn.compact(cd.tp3Lo, cd.tp3Hi, cd.tp3))
+            sb.append(" في ").append(cd.eta3)
             sb.append("\n   ")
             if (cd.ok && blockedByNews == null) sb.append("مقبولة")
             else if (blockedByNews != null) sb.append("موقوفة بسبب خبر قوي")
@@ -1625,14 +1700,18 @@ class MainActivity : Activity() {
     /** Entry, stop and the three targets, each target line kept in TP1, TP2, TP3 order. */
     private fun candidateText(c: Sig.Cand): String {
         val sb = StringBuilder()
-        sb.append("دخول ").append(fmt(c.entry)).append(" · وقف ").append(fmt(c.stop))
+        sb.append("منطقة الدخول ").append(Zn.line(c.entryLo, c.entryHi, c.entry))
+        sb.append("\nوقف ").append(fmt(c.stop))
         sb.append(" (").append(fmt(abs(c.entry - c.stop))).append(" نقطة)\n")
-        sb.append(ltr("TP1 " + fmt(c.tp1) + " (" + Tune.TP1_LABEL + ")"))
-        sb.append(" في ").append(c.eta1).append("\n")
-        sb.append(ltr("TP2 " + fmt(c.tp2) + " (" + Tune.TP2_LABEL + ")"))
-        sb.append(" في ").append(c.eta2).append("\n")
-        sb.append(ltr("TP3 " + fmt(c.tp3) + " (" + Tune.TP3_LABEL + ")"))
-        sb.append(" في ").append(c.eta3).append("\n")
+        sb.append(ltr("TP1 " + Tune.TP1_LABEL + " · "))
+        sb.append("منطقة الهدف الأول ").append(Zn.line(c.tp1Lo, c.tp1Hi, c.tp1))
+        sb.append(" · في ").append(c.eta1).append("\n")
+        sb.append(ltr("TP2 " + Tune.TP2_LABEL + " · "))
+        sb.append("منطقة الهدف التاني ").append(Zn.line(c.tp2Lo, c.tp2Hi, c.tp2))
+        sb.append(" · في ").append(c.eta2).append("\n")
+        sb.append(ltr("TP3 " + Tune.TP3_LABEL + " · "))
+        sb.append("منطقة الهدف التالت ").append(Zn.line(c.tp3Lo, c.tp3Hi, c.tp3))
+        sb.append(" · في ").append(c.eta3).append("\n")
         sb.append("عائد/مخاطرة ").append(fmt(c.rr)).append(" · الجودة ").append(c.score).append("/100")
         return sb.toString()
     }

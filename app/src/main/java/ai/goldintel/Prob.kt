@@ -191,9 +191,15 @@ object Prob {
                 i = i + step
                 continue
             }
-            val tp1 = Tune.tp1(entry, buy)
-            val tp2 = Tune.tp2(entry, buy)
-            val tp3 = Tune.tp3(entry, buy)
+            val tp1m = Tune.tp1(entry, buy)
+            val tp2m = Tune.tp2(entry, buy)
+            val tp3m = Tune.tp3(entry, buy)
+            // 15.0: a target counts as reached on the inner edge of its zone, the same
+            // edge the live tracking waits for, and the gain counted is that edge.
+            val zw = Zn.HALF_ATR * a
+            val tp1 = if (buy) tp1m - zw else tp1m + zw
+            val tp2 = if (buy) tp2m - zw else tp2m + zw
+            val tp3 = if (buy) tp3m - zw else tp3m + zw
 
             // Forward walk, exactly as Logs.decide: the stop first, a bar touching both is a loss.
             var reached = 0

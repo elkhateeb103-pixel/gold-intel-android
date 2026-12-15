@@ -69,9 +69,13 @@ object Snap {
         sb.append(i).append(" ").append(dirAr(cd.dir)).append(" ").append(cd.tf)
         sb.append(" · ").append(if (cd.strategy.isEmpty()) "بنية السوق" else cd.strategy)
         sb.append(" · جودة ").append(cd.score).append("/100\n")
-        sb.append("   دخول ").append(fmt(cd.entry)).append(" · وقف ").append(fmt(cd.stop))
-        sb.append(" · TP1 ").append(fmt(cd.tp1)).append(" · TP2 ").append(fmt(cd.tp2))
-        sb.append(" · TP3 ").append(fmt(cd.tp3)).append("\n")
+        sb.append("   منطقة الدخول ")
+            .append(Zn.compact(cd.entryLo, cd.entryHi, cd.entry)).append("\n")
+        sb.append("   وقف ").append(fmt(cd.stop))
+        sb.append(" · هدف 1 ").append(Zn.compact(cd.tp1Lo, cd.tp1Hi, cd.tp1))
+        sb.append(" · هدف 2 ").append(Zn.compact(cd.tp2Lo, cd.tp2Hi, cd.tp2))
+        sb.append(" · هدف 3 ").append(Zn.compact(cd.tp3Lo, cd.tp3Hi, cd.tp3))
+            .append("\n")
         if (cd.ok) {
             sb.append("   مقبولة")
         } else if (cd.blockers.isEmpty()) {

@@ -105,8 +105,10 @@ object Notifier {
         var others = 0
         for (s in setups) if (s != k) others = others + 1
         val title = "توصية: " + (if (pick.dir == "buy") "شراء " else "بيع ") + pick.tf
-        var text = "دخول " + fmt(pick.entry) + " · وقف " + fmt(pick.stop) +
-            " · TP1 " + fmt(pick.tp1) + " · جودة " + pick.score + "/100"
+        var text = "منطقة الدخول " + Zn.compact(pick.entryLo, pick.entryHi, pick.entry) +
+            " · وقف " + fmt(pick.stop) +
+            " · هدف 1 " + Zn.compact(pick.tp1Lo, pick.tp1Hi, pick.tp1) +
+            " · جودة " + pick.score + "/100"
         if (others > 0) text = text + " · في " + others + " توصية تانية مستنية"
         post(ctx, title, text, ID_SIGNAL, CHANNEL)
     }

@@ -759,6 +759,8 @@ object Ext {
             val price = bar.price
             val hi = bar.hi
             val lo = bar.lo
+            // 15.0: one structure read per timeframe, used by every idea on this bar.
+            val zlv = Zn.levels(cs, price)
             val age = (now - cs[n - 1].t) / 60000.0
             val vw = vwap(cs)
             val pats = patterns(cs, a)
@@ -784,6 +786,10 @@ object Ext {
                 val tp2 = Tune.tp2(price, isBuy)
                 val tp3 = Tune.tp3(price, isBuy)
                 val rr = abs(tp1 - price) / risk
+                val ez = Zn.band(price, a, zlv.above, zlv.below)
+                val z1 = Zn.target(tp1, a)
+                val z2 = Zn.target(tp2, a)
+                val z3 = Zn.target(tp3, a)
 
                 val ex = HashMap<String, Int>()
                 ex["htf"] = if (htfBias == "up") 1 else if (htfBias == "down") -1 else Wt.NEUTRAL
@@ -829,7 +835,11 @@ object Ext {
                     factorsFor = wres.forIt, factorsAgainst = wres.against,
                     missing = wres.missing, forSum = wres.forSum, againstSum = wres.againstSum,
                     avail = wres.avail, forCount = wres.forCount,
-                    againstCount = wres.againstCount))
+                    againstCount = wres.againstCount,
+                    entryLo = ez.lo, entryHi = ez.hi,
+                    tp1Lo = z1.lo, tp1Hi = z1.hi,
+                    tp2Lo = z2.lo, tp2Hi = z2.hi,
+                    tp3Lo = z3.lo, tp3Hi = z3.hi))
             }
         }
 

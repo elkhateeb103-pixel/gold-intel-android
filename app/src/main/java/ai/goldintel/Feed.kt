@@ -217,7 +217,11 @@ object Gd {
                 eta1 = cd.eta1, eta2 = cd.eta2, eta3 = cd.eta3, strategy = cd.strategy,
                 factorsFor = cd.factorsFor, factorsAgainst = cd.factorsAgainst,
                 missing = cd.missing, forSum = cd.forSum, againstSum = cd.againstSum,
-                avail = cd.avail, forCount = cd.forCount, againstCount = cd.againstCount
+                avail = cd.avail, forCount = cd.forCount, againstCount = cd.againstCount,
+                entryLo = cd.entryLo, entryHi = cd.entryHi,
+                tp1Lo = cd.tp1Lo, tp1Hi = cd.tp1Hi,
+                tp2Lo = cd.tp2Lo, tp2Hi = cd.tp2Hi,
+                tp3Lo = cd.tp3Lo, tp3Hi = cd.tp3Hi
             ))
         }
         out.sortByDescending { it.score }
