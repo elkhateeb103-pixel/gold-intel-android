@@ -75,14 +75,16 @@ object Th {
         const val PILL = 999
     }
 
-    /** Type scale, in sp. A number is always larger than the label that names it. */
+    /** Type scale, in sp, widened to the Material 3 steps: title, headline, body, label,
+     *  caption. A number is always larger than the label that names it, and prices keep their
+     *  own tabular sizes below so a tick never shifts a digit. */
     object Ts {
         const val APPBAR = 17f
-        const val TITLE = 20f
-        const val HEADLINE = 15f
-        const val BODY = 12.5f
-        const val LABEL = 11.5f
-        const val CAPTION = 10.5f
+        const val TITLE = 22f
+        const val HEADLINE = 16f
+        const val BODY = 13.5f
+        const val LABEL = 12f
+        const val CAPTION = 11f
         const val NUM_XL = 33f
         const val NUM_L = 21f
         const val NUM_M = 16f

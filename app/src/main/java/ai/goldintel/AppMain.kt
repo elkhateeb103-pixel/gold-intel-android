@@ -4,7 +4,10 @@ import android.Manifest
 import android.app.Activity
 import android.content.res.ColorStateList
 import com.google.android.material.bottomnavigation.BottomNavigationView
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.chip.Chip
+import com.google.android.material.snackbar.Snackbar
 import com.google.android.material.navigation.NavigationBarView
 import android.content.ClipData
 import android.content.Context
@@ -1354,6 +1357,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var testBtn: Button
     private lateinit var content: LinearLayout
     private lateinit var scroll: ScrollView
+    private lateinit var swipe: SwipeRefreshLayout
     private lateinit var trackT: TextView
     private lateinit var rejT: TextView
     private lateinit var techT: TextView
@@ -1576,7 +1580,12 @@ class MainActivity : AppCompatActivity() {
         scroll.addView(content)
         val svlp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
         svlp.topMargin = Th.dp(this, 8)
-        outer.addView(scroll, svlp)
+        swipe = SwipeRefreshLayout(this)
+        swipe.setOnRefreshListener { refresh() }
+        swipe.setColorSchemeColors(Th.ACCENT, Th.UP, Th.DN)
+        swipe.setProgressBackgroundColorSchemeColor(Th.SURFACE_ELEV)
+        swipe.addView(scroll)
+        outer.addView(swipe, svlp)
 
         val pc = head("السعر اللحظي")
         priceT = Th.number(this, "—", Th.Ts.NUM_XL, Th.TEXT_PRIMARY, true)
@@ -1805,18 +1814,23 @@ class MainActivity : AppCompatActivity() {
         acctT = Th.text(this, "حساب الجسر غير متاح: الحاسبة شغالة بالرصيد المكتوب", 10.5f, Th.MU)
         acctT.setPadding(0, Th.dp(this, 6), 0, 0)
         rc.addView(acctT)
+        val riskBody = LinearLayout(this)
+        riskBody.orientation = LinearLayout.VERTICAL
+        val openCalc = Th.action(this, "حاسبة المخاطرة USC")
+        openCalc.setOnClickListener { openRiskSheet(riskBody) }
+        rc.addView(openCalc)
         balE = field("الرصيد مثال 50000", "")
-        rc.addView(balE)
+        riskBody.addView(balE)
         pctE = field("نسبة المخاطرة %", "2")
-        rc.addView(pctE)
+        riskBody.addView(pctE)
         stopE = field("الوقف بالنقاط", "3")
-        rc.addView(stopE)
+        riskBody.addView(stopE)
         val calc = Th.action(this, "احسب اللوت", true)
         calc.setOnClickListener { calcRun() }
-        rc.addView(calc)
+        riskBody.addView(calc)
         riskT = Th.text(this, "1 لوت سنت = 1 أونصة - بدون عمولة", 11f, Th.MU)
         riskT.setPadding(0, Th.dp(this, 8), 0, 0)
-        rc.addView(riskT)
+        riskBody.addView(riskT)
 
         testBtn = Th.action(this, "اختبار الاتصال")
         testBtn.setOnClickListener {
@@ -1924,6 +1938,7 @@ class MainActivity : AppCompatActivity() {
         btn.isEnabled = false
         btn.text = "بيحدّث…"
         refreshing = true
+        if (this::swipe.isInitialized) swipe.isRefreshing = true
         histGo(false)
         Thread {
             try {
@@ -1986,6 +2001,7 @@ class MainActivity : AppCompatActivity() {
                 val m = e.message ?: "خطأ"
                 ui.post {
                     refreshing = false
+                    if (this::swipe.isInitialized) swipe.isRefreshing = false
                     status.text = "فشل الجلب: " + m + " - اضغط اختبار الاتصال"
                     status.setTextColor(Th.ACC)
                     btn.isEnabled = true
@@ -2270,6 +2286,7 @@ class MainActivity : AppCompatActivity() {
         btn.isEnabled = true
         btn.text = "تحديث الآن"
         refreshing = false
+        if (this::swipe.isInitialized) swipe.isRefreshing = false
         // The first time a card appears after a refresh it fades in and rises 8dp.
         Th.revealAll(content, 8, 170L, 18L)
     }
@@ -2343,6 +2360,15 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** A Material snackbar for the save and export confirmations. */
+    private fun note(msg: String) {
+        try {
+            if (msg.isBlank()) return
+            Snackbar.make(window.decorView, msg, Snackbar.LENGTH_LONG).show()
+        } catch (e: Exception) {
+        }
+    }
+
     private fun exportCsv() {
         val path = Eight.writeCsv(this)
         if (path == null) {
@@ -2354,6 +2380,7 @@ class MainActivity : AppCompatActivity() {
         fileT.setTextColor(Th.UP)
         fileT.text = "الملف: " + path
         status.text = "اتصدّر " + Logs.all(this).size + " إشارة إلى " + path
+        note(fileT.text.toString())
     }
 
     private fun shareCsv() {
@@ -2373,6 +2400,7 @@ class MainActivity : AppCompatActivity() {
             fileT.setTextColor(Th.ACC)
             fileT.text = "المشاركة فشلت: " + (e.message ?: "خطأ")
         }
+        note(fileT.text.toString())
     }
 
     /** One tap: the snapshot of the last refresh goes to the Android share sheet, never straight to an app. */
@@ -2397,6 +2425,7 @@ class MainActivity : AppCompatActivity() {
         fileT.setTextColor(Th.TX)
         fileT.text = "اللقطة " + body.length + " حرف · اختار تيليجرام وابعت لبولي"
         status.text = "اتفتح شيت المشاركة - اختار التطبيق"
+        note(status.text.toString())
     }
 
     /** The self-test runs off the UI thread on the data already on screen, then copies
@@ -2454,6 +2483,23 @@ class MainActivity : AppCompatActivity() {
         } catch (e: Exception) {
             status.text = "نسخ التقرير فشل: " + (e.message ?: "خطأ")
         }
+        note(status.text.toString())
+    }
+
+    /** The risk inputs, in a Material bottom sheet: the same fields, the same numbers. */
+    private fun openRiskSheet(body: LinearLayout) {
+        val parent = body.parent
+        if (parent is ViewGroup) parent.removeView(body)
+        val sheet = BottomSheetDialog(this)
+        val host = LinearLayout(this)
+        host.orientation = LinearLayout.VERTICAL
+        host.setBackgroundColor(Th.SURFACE)
+        host.setPadding(Th.dp(this, Th.Sp.L), Th.dp(this, Th.Sp.M),
+            Th.dp(this, Th.Sp.L), Th.dp(this, Th.Sp.L))
+        host.addView(Th.sectionHeader(this, "حاسبة المخاطرة USC"))
+        host.addView(body)
+        sheet.setContentView(host)
+        sheet.show()
     }
 
     private fun calcRun() {
