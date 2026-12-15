@@ -80,8 +80,13 @@ object Wt {
         return s
     }
 
-    /** What one candidate is worth, with the reasons that made it. */
-    data class Out(val total: Int, val forSum: Int, val againstSum: Int,
+    /**
+     * What one candidate is worth, with the reasons that made it and the three numbers the card
+     * needs beside the score: the weight that was actually available, and how many factors stood
+     * on each side of it.
+     */
+    data class Out(val total: Int, val forSum: Int, val againstSum: Int, val avail: Int,
+                   val forCount: Int, val againstCount: Int,
                    val forIt: List<String>, val against: List<String>, val missing: List<String>)
 
     /** Every candle-based input read once per timeframe, so the twenty formulas do not run per idea. */
@@ -248,6 +253,8 @@ object Wt {
         var forSum = 0
         var againstSum = 0
         var avail = 0
+        var forCount = 0
+        var againstCount = 0
         val facts = ArrayList<Triple<Int, String, Boolean>>()
         val missing = ArrayList<String>()
         var i = 0
@@ -267,7 +274,13 @@ object Wt {
                 var text = "+" + r.weight + " " + r.label + " " + word
                 if (!agree) text = "-" + r.weight + " " + r.label + " " + word +
                     (if (buy) " ضد الشراء" else " ضد البيع")
-                if (agree) forSum = forSum + r.weight else againstSum = againstSum + r.weight
+                if (agree) {
+                    forSum = forSum + r.weight
+                    forCount = forCount + 1
+                } else {
+                    againstSum = againstSum + r.weight
+                    againstCount = againstCount + 1
+                }
                 facts.add(Triple(r.weight, text, agree))
             }
             i = i + 1
@@ -291,36 +304,90 @@ object Wt {
         }
         if (total > 100) total = 100
         if (total < 0) total = 0
-        return Out(total, forSum, againstSum, forIt, against, missing)
+        return Out(total, forSum, againstSum, avail, forCount, againstCount,
+            forIt, against, missing)
     }
 
-    /** The breakdown under the best candidate: top five with it, top five against, what is missing. */
+    /**
+     * The breakdown under the best candidate: the strongest five factors with the idea and the
+     * strongest five against it, each with its weight and the reading that triggered it, then how
+     * many factors stood on each side and their sums, every component that could not be computed,
+     * and the arithmetic that turned those sums into the score. Every number here is one judge()
+     * produced for this same candidate, so the card can never contradict its own score, and an
+     * empty side is never called empty while its sum proves otherwise.
+     */
     fun breakdown(c: Sig.Cand): String {
         val sb = StringBuilder()
-        sb.append("\nمع التوصية: ")
-        var i = 0
-        if (c.factorsFor.isEmpty()) sb.append("مفيش عامل مؤيد مسجل")
-        while (i < c.factorsFor.size && i < 5) {
-            if (i > 0) sb.append(" · ")
-            sb.append(c.factorsFor[i])
-            i = i + 1
+        sb.append("\nمع التوصية")
+        if (c.forSum > 0) {
+            sb.append(" (+").append(c.forSum)
+            if (c.forCount > 0) {
+                sb.append(" · ").append(c.forCount)
+                sb.append(if (c.forCount == 1) " عامل)" else " عوامل)")
+            } else {
+                sb.append(")")
+            }
         }
-        sb.append("\nضد التوصية: ")
-        i = 0
-        if (c.factorsAgainst.isEmpty()) sb.append("مفيش عامل معارض مسجل")
-        while (i < c.factorsAgainst.size && i < 5) {
-            if (i > 0) sb.append(" · ")
-            sb.append(c.factorsAgainst[i])
-            i = i + 1
+        sb.append(": ")
+        if (c.factorsFor.isEmpty()) {
+            if (c.forSum > 0) sb.append("اتحسبت بس مش مسجلة")
+            else if (c.avail > 0) sb.append("مفيش عامل مؤيد - كل المتاح معارض")
+            else sb.append("مفيش مكوّن متاح على الشموع المحمّلة")
+        } else {
+            var i = 0
+            while (i < c.factorsFor.size && i < 5) {
+                if (i > 0) sb.append(" · ")
+                sb.append(c.factorsFor[i])
+                i = i + 1
+            }
+            if (c.forCount > c.factorsFor.size) {
+                sb.append(" · وكمان ").append(c.forCount - c.factorsFor.size).append(" عوامل")
+            }
+        }
+        sb.append("\nضد التوصية")
+        if (c.againstSum > 0) {
+            sb.append(" (-").append(c.againstSum)
+            if (c.againstCount > 0) {
+                sb.append(" · ").append(c.againstCount)
+                sb.append(if (c.againstCount == 1) " عامل)" else " عوامل)")
+            } else {
+                sb.append(")")
+            }
+        }
+        sb.append(": ")
+        if (c.factorsAgainst.isEmpty()) {
+            if (c.againstSum > 0) sb.append("اتحسبت بس مش مسجلة")
+            else if (c.avail > 0) sb.append("مفيش عامل معارض - كل المتاح مؤيد")
+            else sb.append("مفيش مكوّن متاح على الشموع المحمّلة")
+        } else {
+            var i = 0
+            while (i < c.factorsAgainst.size && i < 5) {
+                if (i > 0) sb.append(" · ")
+                sb.append(c.factorsAgainst[i])
+                i = i + 1
+            }
+            if (c.againstCount > c.factorsAgainst.size) {
+                sb.append(" · وكمان ").append(c.againstCount - c.factorsAgainst.size).append(" عوامل")
+            }
         }
         if (c.missing.isNotEmpty()) {
-            sb.append("\nغير متاح: ")
-            i = 0
-            while (i < c.missing.size && i < 5) {
+            sb.append("\nغير متاح (").append(c.missing.size).append("): ")
+            var i = 0
+            while (i < c.missing.size) {
                 if (i > 0) sb.append(" · ")
                 sb.append(c.missing[i])
                 i = i + 1
             }
+        }
+        if (c.avail > 0) {
+            val raw = 50.0 + 50.0 * (c.forSum - c.againstSum).toDouble() / c.avail.toDouble()
+            val calc = StringBuilder()
+            calc.append("50 + 50 × (").append(c.forSum).append(" -").append(" ").append(c.againstSum)
+            calc.append(") ÷ ").append(c.avail).append(" = ").append(c.score).append("/100")
+            if (raw > 100.0 || raw < 0.0) {
+                calc.append(" · الحد ").append(if (raw > 100.0) 100 else 0)
+            }
+            sb.append("\nالحساب: \u202A").append(calc).append("\u202C")
         }
         return sb.toString()
     }
