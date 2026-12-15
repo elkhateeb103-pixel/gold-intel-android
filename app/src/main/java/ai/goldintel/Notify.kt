@@ -14,7 +14,7 @@ import android.os.Looper
 
 /** Signal notifications.
  *  Local notifications only: no push service, no server, no account.
- *  A signal is announced once; the same candidate never repeats. */
+ *  One setup (timeframe + direction + strategy) alerts at most once every 45 minutes. */
 object Notifier {
 
     const val CHANNEL = "gold_intel_signals"
@@ -22,7 +22,14 @@ object Notifier {
     const val ID_SIGNAL = 11
     const val ID_SERVICE = 12
 
+    /** A candidate may alert only at this quality or above. */
+    const val MIN_ALERT_SCORE = 65
+
+    private const val PREF = "gold_intel_notify"
+    private const val COOLDOWN_MS = 45L * 60L * 1000L
+
     private var lastKey = ""
+    private var lastAt = 0L
 
     fun setup(ctx: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -60,27 +67,49 @@ object Notifier {
         nm.notify(id, b.build())
     }
 
-    /** Notify only for a new accepted candidate, never for the same one twice. */
+    /** Dedupe key: timeframe + direction, plus the strategy name when the candidate
+     *  carries one. Never the entry price or the score: both move on every refresh. */
+    private fun keyOf(c: Sig.Cand): String {
+        val s = c.structure
+        val strat = if (s == "up" || s == "down" || s == "range") "" else s
+        return c.tf + "|" + c.dir + "|" + strat
+    }
+
+    /** At most one notification per refresh: the highest accepted candidate, and only
+     *  when its setup has not alerted in the last 45 minutes. A rejected candidate never alerts. */
     fun maybe(ctx: Context, list: List<Sig.Cand>) {
         var best: Sig.Cand? = null
+        val setups = HashSet<String>()
         for (c in list) {
-            if (c.ok) {
-                best = c
-                break
-            }
+            if (!c.ok) continue
+            if (c.score < MIN_ALERT_SCORE) continue
+            setups.add(keyOf(c))
+            val b = best
+            if (b == null || c.score > b.score) best = c
         }
-        if (best == null) return
-        val key = best.tf + best.dir + fmt(best.entry) + best.score
-        if (key == lastKey) return
-        lastKey = key
-        val title = "توصية: " + (if (best.dir == "buy") "شراء " else "بيع ") + best.tf
-        val text = "دخول " + fmt(best.entry) + " · وقف " + fmt(best.stop) +
-            " · TP1 " + fmt(best.tp1) + " · جودة " + best.score + "/100"
+        val pick = best ?: return
+        val k = keyOf(pick)
+        val now = System.currentTimeMillis()
+        if (k == lastKey && now - lastAt < COOLDOWN_MS) return
+        val prefs = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+        val at = prefs.getLong(k, 0L)
+        if (at > 0L && now - at < COOLDOWN_MS) return
+        prefs.edit().putLong(k, now).apply()
+        lastKey = k
+        lastAt = now
+
+        var others = 0
+        for (s in setups) if (s != k) others = others + 1
+        val title = "توصية: " + (if (pick.dir == "buy") "شراء " else "بيع ") + pick.tf
+        var text = "دخول " + fmt(pick.entry) + " · وقف " + fmt(pick.stop) +
+            " · TP1 " + fmt(pick.tp1) + " · جودة " + pick.score + "/100"
+        if (others > 0) text = text + " · في " + others + " توصية تانية مستنية"
         post(ctx, title, text, ID_SIGNAL, CHANNEL)
     }
 
     fun reset() {
         lastKey = ""
+        lastAt = 0L
     }
 }
 
