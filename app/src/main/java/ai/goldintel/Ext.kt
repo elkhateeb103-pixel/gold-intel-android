@@ -806,7 +806,9 @@ object Ext {
                     eta(abs(tp3 - price), a, tfMinutes(tf)),
                     strat,
                     factorsFor = wres.forIt, factorsAgainst = wres.against,
-                    missing = wres.missing, forSum = wres.forSum, againstSum = wres.againstSum))
+                    missing = wres.missing, forSum = wres.forSum, againstSum = wres.againstSum,
+                    avail = wres.avail, forCount = wres.forCount,
+                    againstCount = wres.againstCount))
             }
         }
 
