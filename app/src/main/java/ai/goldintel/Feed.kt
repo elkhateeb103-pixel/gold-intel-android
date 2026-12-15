@@ -7,8 +7,12 @@ import kotlin.math.abs
 
 /**
  * What the screen and the background monitor work from: candles, a live price, where they came
- * from, and whether they are fresh enough to act on. Every field is either read from the bridge,
- * read from the public feed or left empty; nothing is filled in with a guess.
+ * from, and how late the source is. Every field is either read from the bridge, read from the
+ * public feed or left empty; nothing is filled in with a guess.
+ *
+ * lateMin is how many minutes the newest 5m bar is past the end of its own five minutes. It is
+ * always shown, and it never stops the analysis: the engines always work from the newest candles
+ * available. Only a source that has really stopped is stale, and only that silences a notification.
  */
 data class Feed(
     val c5: List<C>,
@@ -20,6 +24,7 @@ data class Feed(
     val bridgeError: String,
     val stale: Boolean,
     val staleWhy: String,
+    val lateMin: Int,
     val spread: Double,
     val spreadAvg: Double,
     val spreadBlock: String,
@@ -28,8 +33,14 @@ data class Feed(
 
 object Fd {
 
-    /** A 5m candle older than this means the feed stopped updating. */
-    const val CANDLE_MAX_MS = 5L * 60L * 1000L
+    /** One 5m bar lasts this long: its age is counted from the end of that window. */
+    const val BAR_MS = 5L * 60L * 1000L
+
+    /** The bridge feeds the terminal's own bar, so two minutes past the close means it stopped. */
+    const val BRIDGE_LATE_MAX_MS = 2L * 60L * 1000L
+
+    /** The public feed publishes the 5m bar 10-15 minutes late by design: 30 minutes is stale. */
+    const val PUBLIC_LATE_MAX_MS = 30L * 60L * 1000L
 
     /** A bridge tick older than this is stale. */
     const val TICK_MAX_MS = 30L * 1000L
@@ -62,17 +73,17 @@ object Fd {
                     c1h = a1h
                     bridgeOk = true
                     // MT5 stamps candles and ticks in the broker's server time, which can run
-                    // ahead of the phone clock. The age is measured against that offset, read
-                    // from the newest candle, so freshness is not guessed.
+                    // ahead of the phone clock. The offset read from the newest candle turns a
+                    // server stamp back into the phone's own clock: no age is guessed.
                     val ahead = a5[a5.size - 1].t - now
                     if (ahead > 60000L && ahead < 86400000L) offset = ahead
                     price = t.bid
-                    priceAt = t.time
+                    priceAt = t.time - offset
                 } else {
-                    bridgeWhy = "الجسر رجع شموع أقل من المطلوب"
+                    bridgeWhy = "Ø§Ù„Ø¬Ø³Ø± Ø±Ø¬Ø¹ Ø´Ù…ÙˆØ¹ Ø£Ù‚Ù„ Ù…Ù† Ø§Ù„Ù…Ø·Ù„ÙˆØ¨"
                 }
             } catch (e: Exception) {
-                bridgeWhy = e.message ?: "الجسر مش متاح"
+                bridgeWhy = e.message ?: "Ø§Ù„Ø¬Ø³Ø± Ù…Ø´ Ù…ØªØ§Ø"
             }
         }
 
@@ -91,28 +102,35 @@ object Fd {
                     priceAt = c5[c5.size - 1].t
                 }
             } catch (e: Exception) {
-                val m = e.message ?: "فشل"
-                if (has) throw RuntimeException("الجسر: " + bridgeWhy + " · البيانات العامة: " + m)
+                val m = e.message ?: "ÙØ´Ù„"
+                if (has) throw RuntimeException("Ø§Ù„Ø¬Ø³Ø±: " + bridgeWhy + " Â· Ø§Ù„Ø¨ÙŠØ§Ù†Ø§Øª Ø§Ù„Ø¹Ø§Ù…Ø©: " + m)
                 throw RuntimeException(m)
             }
         }
 
         val lastOpen = c5[c5.size - 1].t
-        // A 5m bar is current until five minutes after it opens.
-        val candleAge = (now + offset) - lastOpen - 300000L
+        // How far the newest 5m bar is past the end of its own five-minute window.
+        val lateMs = (now + offset) - lastOpen - BAR_MS
+        val lateMin = if (lateMs <= 0L) 0 else (lateMs / 60000L).toInt()
         var stale = false
         var why = ""
-        if (candleAge > CANDLE_MAX_MS) {
-            stale = true
-            why = "آخر شمعة 5m أقدم من 5 دقايق"
-        }
-        if (bridgeOk && tick != null) {
-            val tAge = (now + offset) - tick.time
-            if (tAge > TICK_MAX_MS) {
+        if (bridgeOk) {
+            if (lateMs > BRIDGE_LATE_MAX_MS) {
                 stale = true
-                why = if (why.isEmpty()) "تيك الجسر أقدم من 30 ثانية"
-                else why + " · تيك الجسر أقدم من 30 ثانية"
+                why = "Ø¢Ø®Ø± Ø´Ù…Ø¹Ø© 5m Ø£Ù‚Ø¯Ù… Ù…Ù† Ø¯Ù‚ÙŠÙ‚ØªÙŠÙ†"
             }
+            val tk = tick
+            if (tk != null) {
+                val tAge = (now + offset) - tk.time
+                if (tAge > TICK_MAX_MS) {
+                    stale = true
+                    why = if (why.isEmpty()) "ØªÙŠÙƒ Ø§Ù„Ø¬Ø³Ø± Ø£Ù‚Ø¯Ù… Ù…Ù† 30 Ø«Ø§Ù†ÙŠØ©"
+                    else why + " Â· ØªÙŠÙƒ Ø§Ù„Ø¬Ø³Ø± Ø£Ù‚Ø¯Ù… Ù…Ù† 30 Ø«Ø§Ù†ÙŠØ©"
+                }
+            }
+        } else if (lateMs > PUBLIC_LATE_MAX_MS) {
+            stale = true
+            why = "Ø¢Ø®Ø± Ø´Ù…Ø¹Ø© 5m Ø£Ù‚Ø¯Ù… Ù…Ù† 30 Ø¯Ù‚ÙŠÙ‚Ø©"
         }
 
         var spread = Double.NaN
@@ -123,31 +141,35 @@ object Fd {
             spread = tick.spread
             avg = Br.avg(ctx)
             if (!avg.isNaN() && spread > Br.SPREAD_MULT * avg) {
-                block = "سبريد عالي: الحالي " + fmt3(spread) + " والمتوسط " + fmt3(avg)
+                block = "Ø³Ø¨Ø±ÙŠØ¯ Ø¹Ø§Ù„ÙŠ: Ø§Ù„ØØ§Ù„ÙŠ " + fmt3(spread) + " ÙˆØ§Ù„Ù…ØªÙˆØ³Ø· " + fmt3(avg)
             }
             Br.push(ctx, spread)
         } else {
-            note = "فحص السبريد غير متاح: مفيش جسر MT5"
+            note = "ÙØØµ Ø§Ù„Ø³Ø¨Ø±ÙŠØ¯ ØºÙŠØ± Ù…ØªØ§Ø: Ù…ÙÙŠØ´ Ø¬Ø³Ø± MT5"
         }
 
-        return Feed(c5, c15, c1h, price, priceAt, bridgeOk, bridgeWhy, stale, why,
-            spread, avg, block, note)
+        return Feed(
+            c5 = c5, c15 = c15, c1h = c1h, price = price, priceAt = priceAt,
+            bridge = bridgeOk, bridgeError = bridgeWhy, stale = stale, staleWhy = why,
+            lateMin = lateMin, spread = spread, spreadAvg = avg, spreadBlock = block,
+            spreadNote = note
+        )
     }
 
     fun srcLine(f: Feed): String {
         val sb = StringBuilder()
-        sb.append(if (f.bridge) "المصدر: جسر MT5" else "المصدر: بيانات عامة")
-        if (!f.bridge && f.bridgeError.isNotEmpty()) sb.append(" · ").append(f.bridgeError)
-        if (f.stale) sb.append(" · بيانات قديمة")
+        sb.append(if (f.bridge) "Ø§Ù„Ù…ØµØ¯Ø±: Ø¬Ø³Ø± MT5" else "Ø§Ù„Ù…ØµØ¯Ø±: Ø¨ÙŠØ§Ù†Ø§Øª Ø¹Ø§Ù…Ø©")
+        if (!f.bridge && f.bridgeError.isNotEmpty()) sb.append(" Â· ").append(f.bridgeError)
+        if (f.stale) sb.append(" Â· Ø¨ÙŠØ§Ù†Ø§Øª Ù‚Ø¯ÙŠÙ…Ø©")
         return sb.toString()
     }
 
     fun spreadLine(f: Feed): String {
         if (f.spread.isNaN()) return f.spreadNote
-        val sb = StringBuilder("السبريد ").append(fmt3(f.spread))
-        if (f.spreadAvg.isNaN()) sb.append(" · المتوسط لسه مش متاح")
-        else sb.append(" · متوسط آخر ").append(Br.SPREAD_WINDOW).append(": ").append(fmt3(f.spreadAvg))
-        if (f.spreadBlock.isNotEmpty()) sb.append(" · ").append(f.spreadBlock)
+        val sb = StringBuilder("Ø§Ù„Ø³Ø¨Ø±ÙŠØ¯ ").append(fmt3(f.spread))
+        if (f.spreadAvg.isNaN()) sb.append(" Â· Ø§Ù„Ù…ØªÙˆØ³Ø· Ù„Ø³Ù‡ Ù…Ø´ Ù…ØªØ§Ø")
+        else sb.append(" Â· Ù…ØªÙˆØ³Ø· Ø¢Ø®Ø± ").append(Br.SPREAD_WINDOW).append(": ").append(fmt3(f.spreadAvg))
+        if (f.spreadBlock.isNotEmpty()) sb.append(" Â· ").append(f.spreadBlock)
         return sb.toString()
     }
 }
@@ -155,6 +177,10 @@ object Fd {
 /**
  * The guards that sit between the engines and the screen or a notification. Nothing here changes
  * a score, a target, a stop or an existing threshold: it only blocks a candidate and says why.
+ *
+ * Late data is not one of those blocks any more: the analysis always runs on the newest candles
+ * and the screen shows the delay as a warning line. Only a source that has really stopped is
+ * stale, and that is handled where the notification is sent.
  */
 object Gd {
 
@@ -172,13 +198,12 @@ object Gd {
         for (cd in list) {
             val bl = ArrayList<String>()
             for (b in cd.blockers) bl.add(b)
-            if (f.stale) bl.add("بيانات قديمة: " + f.staleWhy)
             if (f.spreadBlock.isNotEmpty()) bl.add(f.spreadBlock)
             val cs = if (cd.tf == "15m") f.c15 else if (cd.tf == "1h") f.c1h else f.c5
             val atr = atrOf(cs)
             val px = f.price
             if (px != null && !atr.isNaN() && atr > 0.0 && abs(px - cd.entry) > 0.5 * atr) {
-                bl.add("السعر بعد عن الدخول")
+                bl.add("Ø§Ù„Ø³Ø¹Ø± Ø¨Ø¹Ø¯ Ø¹Ù† Ø§Ù„Ø¯Ø®ÙˆÙ„")
             }
             val ok = cd.ok && bl.size == cd.blockers.size
             out.add(Sig.Cand(
