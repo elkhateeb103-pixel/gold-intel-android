@@ -787,6 +787,8 @@ class MainActivity : Activity() {
     private lateinit var tfT: TextView
     private lateinit var diagBox: FlowRow
     private lateinit var btT: TextView
+    private lateinit var histT: TextView
+    private lateinit var calT: TextView
     private lateinit var ctxT: TextView
     private lateinit var newsT: TextView
     private lateinit var riskT: TextView
@@ -811,6 +813,7 @@ class MainActivity : Activity() {
     private lateinit var storeT: TextView
 
     private var report = ""
+    private var histLoading = false
     private var lastCsv = ""
     private var bridgeAcc: Bacc? = null
     private var lastCands: List<Sig.Cand>? = null
@@ -1063,6 +1066,18 @@ class MainActivity : Activity() {
         btT = Th.text(this, "—", 11.5f, Th.TX)
         btT.setPadding(0, Th.dp(this, 8), 0, 0)
         bc.addView(btT)
+        val hcard = head("البيانات التاريخية")
+        histT = Th.text(this, "مفيش بيانات محفوظة بعد · التحميل يبدأ لوحده", 10.5f, Th.TX)
+        histT.setPadding(0, Th.dp(this, 8), 0, 0)
+        hcard.addView(histT)
+        val histB = Th.action(this, "تحديث البيانات")
+        histB.setOnClickListener { histGo(true) }
+        hcard.addView(histB)
+
+        val ccard = head("المعايرة على التاريخ - فرق السكور والقواعد")
+        calT = Th.text(this, "بيتحسب أول مرة مع تحميل التاريخ", 10.5f, Th.TX)
+        calT.setPadding(0, Th.dp(this, 8), 0, 0)
+        ccard.addView(calT)
 
         val fc = head("المؤشرات والنماذج - قارنها بـ MT5")
         tfT = Th.text(this, "—", 11.5f, Th.TX)
@@ -1201,7 +1216,7 @@ class MainActivity : Activity() {
             LinearLayout.LayoutParams.WRAP_CONTENT)
 
         addGroup(pc, topCard, autoCard, nc, cc, foot)
-        addGroup(lc, bc, fc, dg, tech, tc, jc, copyBtn, foot)
+        addGroup(lc, bc, hcard, ccard, fc, dg, tech, tc, jc, copyBtn, foot)
         addGroup(brc, rc, testBtn, bgBtn, btn, foot)
 
         val bar = LinearLayout(this)
@@ -1218,7 +1233,33 @@ class MainActivity : Activity() {
         outer.addView(bar)
 
         select(0)
+        histGo(false)
         return outer
+    }
+
+    /** The history is fetched and calibrated off the UI thread; only these two cards repaint. */
+    private fun histGo(force: Boolean) {
+        if (histLoading) return
+        if (!force && !Hist.due(this) && Cal.ready()) return
+        histLoading = true
+        if (this::histT.isInitialized) histT.text = Hist.card(this) + "\nبيحدّث…"
+        Thread {
+            try {
+                Hist.sync(this, force)
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+            try {
+                Cal.warm(this)
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+            ui.post {
+                histLoading = false
+                if (this::histT.isInitialized) histT.text = Hist.card(this)
+                if (this::calT.isInitialized) calT.text = Cal.card(this)
+            }
+        }.start()
     }
 
     /** The toggle reads its own state: accent while the layers are on, muted while they are off. */
@@ -1230,6 +1271,7 @@ class MainActivity : Activity() {
         btn.isEnabled = false
         btn.text = "بيحدّث…"
         refreshing = true
+        histGo(false)
         Thread {
             try {
                 val f = Fd.load(this)
@@ -1257,8 +1299,8 @@ class MainActivity : Activity() {
                     probLine = "الاحتمال التاريخي: غير متاح (" + (e.message ?: "خطأ") + ")"
                 }
                 val diag = Ext.diag(f.c5, f.c15, f.c1h)
-                val bt = Bt.run(f.c5)
-                val bt15 = Bt.run(f.c15)
+                val bt = Bt.run(Hist.deep(this, "5m", f.c5))
+                val bt15 = Bt.run(Hist.deep(this, "15m", f.c15))
                 val ctx = Ctx.readFull()
                 val news = News.load()
                 ui.post {
@@ -1405,6 +1447,8 @@ class MainActivity : Activity() {
         perfT.text = Eight.perfText(Logs.all(this), nowMs)
         storeT.text = Eight.settingsText(this)
         btT.text = Bt.report(bt) + "\n\n===== 15m (شهر) =====\n" + Bt.report(bt15)
+        histT.text = Hist.card(this)
+        calT.text = Cal.card(this)
         newsT.text = News.text(news, nowMs)
         fillAuto(Auto.text(feed, news, nowMs, use))
 
