@@ -541,6 +541,8 @@ class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var priceT: TextView
     private lateinit var priceAgeT: TextView
+    private lateinit var srcT: TextView
+    private lateinit var spreadT: TextView
     private lateinit var topCard: LinearLayout
     private lateinit var topT: TextView
     private lateinit var topSub: TextView
@@ -551,6 +553,9 @@ class MainActivity : Activity() {
     private lateinit var ctxT: TextView
     private lateinit var newsT: TextView
     private lateinit var riskT: TextView
+    private lateinit var acctT: TextView
+    private lateinit var bridgeT: TextView
+    private lateinit var bridgeE: EditText
     private lateinit var balE: EditText
     private lateinit var pctE: EditText
     private lateinit var stopE: EditText
@@ -564,6 +569,8 @@ class MainActivity : Activity() {
     private lateinit var rejT: TextView
 
     private var report = ""
+    private var bridgeAcc: Bacc? = null
+    private var lastCands: List<Sig.Cand>? = null
 
     private val tabs = ArrayList<TextView>()
     private val groups = ArrayList<ArrayList<View>>()
@@ -616,6 +623,23 @@ class MainActivity : Activity() {
         e.hint = hint
         e.setText(value)
         e.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+        e.setTextColor(Th.TX)
+        e.textSize = 13f
+        e.setBackgroundColor(0xFF0B1016.toInt())
+        e.setPadding(Th.dp(this, 12), Th.dp(this, 9), Th.dp(this, 12), Th.dp(this, 9))
+        val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT)
+        lp.topMargin = Th.dp(this, 8)
+        e.layoutParams = lp
+        return e
+    }
+
+    /** A free-text field: the bridge address is host:port or a full http address, not a number. */
+    private fun fieldText(hint: String, value: String): EditText {
+        val e = EditText(this)
+        e.hint = hint
+        e.setText(value)
+        e.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
         e.setTextColor(Th.TX)
         e.textSize = 13f
         e.setBackgroundColor(0xFF0B1016.toInt())
@@ -740,6 +764,12 @@ class MainActivity : Activity() {
         priceAgeT = Th.text(this, "تحديث السعر: —", 10.5f, Th.MU)
         priceAgeT.setPadding(0, Th.dp(this, 4), 0, 0)
         pc.addView(priceAgeT)
+        srcT = Th.text(this, "المصدر: بيانات عامة", 10.5f, Th.MU)
+        srcT.setPadding(0, Th.dp(this, 4), 0, 0)
+        pc.addView(srcT)
+        spreadT = Th.text(this, "فحص السبريد غير متاح: مفيش جسر MT5", 10.5f, Th.MU)
+        spreadT.setPadding(0, Th.dp(this, 2), 0, 0)
+        pc.addView(spreadT)
         chart = ChartView(this)
         val clp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Th.dp(this, 168))
         clp.topMargin = Th.dp(this, 10)
@@ -799,7 +829,50 @@ class MainActivity : Activity() {
         val copyBtn = Th.action(this, "نسخ التقرير")
         copyBtn.setOnClickListener { copyReport() }
 
+        val brc = head("جسر MT5 - السعر والشموع من تيرمنال الكمبيوتر")
+        bridgeE = fieldText("عنوان الجسر مثال 192.168.1.20:8787", Br.base(this))
+        brc.addView(bridgeE)
+        val saveB = Th.action(this, "حفظ العنوان")
+        saveB.setOnClickListener {
+            Br.save(this, bridgeE.text.toString())
+            bridgeE.setText(Br.base(this))
+            bridgeT.setTextColor(Th.MU)
+            bridgeT.text = if (Br.base(this).isEmpty())
+                "العنوان فاضي · التحليل بيرجع للبيانات العامة"
+            else "اتحفظ " + Br.base(this) + " · اضغط اختبار الجسر"
+            refresh()
+        }
+        brc.addView(saveB)
+        val bridgeTest = Th.action(this, "اختبار الجسر")
+        bridgeTest.setOnClickListener {
+            bridgeTest.text = "بيختبر…"
+            Thread {
+                val line = if (Br.base(this).isEmpty()) {
+                    "مفيش عنوان محفوظ للجسر"
+                } else {
+                    try {
+                        Br.health(this)
+                    } catch (e: Exception) {
+                        "الجسر مش رد: " + (e.message ?: "خطأ")
+                    }
+                }
+                ui.post {
+                    bridgeT.setTextColor(Th.ACC)
+                    bridgeT.text = line
+                    bridgeTest.text = "اختبار الجسر"
+                }
+            }.start()
+        }
+        brc.addView(bridgeTest)
+        bridgeT = Th.text(this, "الشموع والتيك والحساب من MT5 نفسه · من غير جسر التحليل بيقرا البيانات العامة",
+            10.5f, Th.MU)
+        bridgeT.setPadding(0, Th.dp(this, 8), 0, 0)
+        brc.addView(bridgeT)
+
         val rc = head("حاسبة المخاطرة USC")
+        acctT = Th.text(this, "حساب الجسر غير متاح: الحاسبة شغالة بالرصيد المكتوب", 10.5f, Th.MU)
+        acctT.setPadding(0, Th.dp(this, 6), 0, 0)
+        rc.addView(acctT)
         balE = field("الرصيد مثال 50000", "")
         rc.addView(balE)
         pctE = field("نسبة المخاطرة %", "2")
@@ -839,14 +912,14 @@ class MainActivity : Activity() {
         btn = Th.action(this, "تحديث الآن", true)
         btn.setOnClickListener { refresh() }
 
-        val foot = Th.text(this, "لا ينفّذ صفقات · الجودة مش نسبة نجاح · شموع GC=F", 10f, Th.MU)
+        val foot = Th.text(this, "لا ينفّذ صفقات · الجودة مش نسبة نجاح · شموع 5m/15m/1h", 10f, Th.MU)
         foot.setPadding(0, Th.dp(this, 14), 0, 0)
         foot.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT)
 
         addGroup(pc, topCard, nc, cc, foot)
         addGroup(lc, bc, fc, dg, tc, jc, copyBtn, foot)
-        addGroup(rc, testBtn, bgBtn, btn, foot)
+        addGroup(brc, rc, testBtn, bgBtn, btn, foot)
 
         val bar = LinearLayout(this)
         bar.orientation = LinearLayout.HORIZONTAL
@@ -871,22 +944,23 @@ class MainActivity : Activity() {
         refreshing = true
         Thread {
             try {
-                val c5 = Net.candles("5m", "5d")
-                val c15 = Net.candles("15m", "1mo")
-                val c1h = Net.candles("1h", "2y")
-                val sp0 = Net.spot()
-                val spAt = System.currentTimeMillis()
-                val tfs = listOf(Pair("5m", c5), Pair("15m", c15), Pair("1h", c1h))
+                val f = Fd.load(this)
+                val acc = if (f.bridge) Br.account(this) else null
+                val tfs = listOf(Pair("5m", f.c5), Pair("15m", f.c15), Pair("1h", f.c1h))
                 val all = ArrayList<Sig.Cand>()
-                all.addAll(Sig.scan(tfs, sp0, Tune.MIN_SCORE))
-                all.addAll(Ext.strategies(tfs, sp0, Tune.MIN_SCORE))
+                all.addAll(Sig.scan(tfs, f.price, Tune.MIN_SCORE))
+                all.addAll(Ext.strategies(tfs, f.price, Tune.MIN_SCORE))
                 all.sortByDescending { it.score }
-                val diag = Ext.diag(c5, c15, c1h)
-                val bt = Bt.run(c5)
-                val bt15 = Bt.run(c15)
+                val guarded = Gd.apply(f, all)
+                val diag = Ext.diag(f.c5, f.c15, f.c1h)
+                val bt = Bt.run(f.c5)
+                val bt15 = Bt.run(f.c15)
                 val ctx = Ctx.read()
                 val news = News.load()
-                ui.post { show(all, c5, c15, c1h, sp0, spAt, diag, bt, bt15, ctx, news) }
+                ui.post {
+                    bridgeAcc = acc
+                    show(guarded, f, diag, bt, bt15, ctx, news)
+                }
             } catch (e: Exception) {
                 val m = e.message ?: "خطأ"
                 ui.post {
@@ -904,11 +978,25 @@ class MainActivity : Activity() {
         if (refreshing || ticking) return
         ticking = true
         Thread {
-            val s = try {
-                Net.spot()
-            } catch (e: Exception) {
-                null
+            var got: Double? = null
+            var byBridge = false
+            if (Br.base(this).isNotEmpty()) {
+                try {
+                    got = Br.tick(this).bid
+                    byBridge = true
+                } catch (e: Exception) {
+                    got = null
+                }
             }
+            if (got == null) {
+                got = try {
+                    Net.spot()
+                } catch (e: Exception) {
+                    null
+                }
+            }
+            val s = got
+            val viaBridge = byBridge
             ui.post {
                 ticking = false
                 val prev = lastPx
@@ -916,6 +1004,8 @@ class MainActivity : Activity() {
                     lastPx = s
                     lastPxAt = System.currentTimeMillis()
                     priceT.text = fmt(s)
+                    srcT.text = if (viaBridge) "المصدر: جسر MT5" else "المصدر: بيانات عامة"
+                    srcT.setTextColor(if (viaBridge) Th.ACC else Th.MU)
                     if (prev != null && s > prev) {
                         priceT.setTextColor(Th.UP)
                         flash(flashUp)
@@ -947,25 +1037,42 @@ class MainActivity : Activity() {
         priceAgeT.text = if (stale) "تحديث السعر: " + span + " · آخر سعر معروف" else "تحديث السعر: " + span
     }
 
-    private fun show(list: List<Sig.Cand>, c5: List<C>, c15: List<C>, c1h: List<C>, sp0: Double?, spAt: Long,
-                     diag: String, bt: Bt.Stats, bt15: Bt.Stats, ctx: List<Ctx.Trend>,
-                     news: List<News.Event>) {
+    private fun show(list: List<Sig.Cand>, feed: Feed, diag: String, bt: Bt.Stats, bt15: Bt.Stats,
+                     ctx: List<Ctx.Trend>, news: List<News.Event>) {
         val f = SimpleDateFormat("HH:mm:ss", Locale.US)
-        val px = if (sp0 != null) sp0 else c5[c5.size - 1].c
+        val c5 = feed.c5
+        val c15 = feed.c15
+        val c1h = feed.c1h
+        val stale = feed.stale
+        val use = if (stale) (lastCands ?: list) else list
+        if (!stale) lastCands = list
+
+        val px = feed.price ?: c5[c5.size - 1].c
         priceT.text = fmt(px)
-        val nowMs = System.currentTimeMillis()
-        val ageSec = (nowMs - c5[c5.size - 1].t) / 1000
-        val fresh = ageSec < 90
-        priceT.setTextColor(if (!fresh) Th.MU else if (c5[c5.size - 1].c >= c5[c5.size - 1].o) Th.UP else Th.DN)
-        if (sp0 != null) {
-            lastPx = sp0
-            lastPxAt = spAt
+        priceT.setTextColor(if (stale) Th.MU
+        else if (c5[c5.size - 1].c >= c5[c5.size - 1].o) Th.UP else Th.DN)
+        val fp = feed.price
+        if (fp != null) {
+            lastPx = fp
+            lastPxAt = feed.priceAt
             paintQuoteAge(false)
         } else {
             lastPx = null
             lastPxAt = 0L
             paintQuoteAge(true)
         }
+        srcT.text = Fd.srcLine(feed)
+        srcT.setTextColor(if (feed.bridge && !stale) Th.ACC else Th.MU)
+        spreadT.text = Fd.spreadLine(feed)
+        spreadT.setTextColor(if (feed.spreadBlock.isNotEmpty()) Th.ACC else Th.MU)
+        if (stale) {
+            priceT.setTextColor(Th.MU)
+            priceAgeT.setTextColor(Th.ACC)
+            val sec = (System.currentTimeMillis() - c5[c5.size - 1].t) / 1000
+            priceAgeT.text = "بيانات قديمة: " + feed.staleWhy + " · آخر شمعة " + sec + " ثانية"
+        }
+        val nowMs = System.currentTimeMillis()
+        val ageSec = (nowMs - c5[c5.size - 1].t) / 1000
         status.text = "آخر تحديث " + f.format(Date(nowMs)) + " · عمر آخر شمعة " + ageSec +
             " ثانية · " + c5.size + " شمعة 5m"
         status.setTextColor(Th.MU)
@@ -974,10 +1081,22 @@ class MainActivity : Activity() {
         btT.text = Bt.report(bt) + "\n\n===== 15m (شهر) =====\n" + Bt.report(bt15)
         newsT.text = News.text(news, nowMs)
 
+        val acc = bridgeAcc
+        if (acc != null) {
+            val factor = if (acc.currency.equals("USC", true)) 100.0 else 1.0
+            acctT.setTextColor(Th.TX)
+            acctT.text = "من الجسر (" + (if (acc.currency.isBlank()) "عملة الحساب" else acc.currency) +
+                "): الرصيد " + fmt(acc.balance / factor) + "$ · الإكويتي " + fmt(acc.equity / factor) +
+                "$ · الهامش الحر " + fmt(acc.marginFree / factor) + "$"
+        } else {
+            acctT.setTextColor(Th.MU)
+            acctT.text = "حساب الجسر غير متاح: الحاسبة شغالة بالرصيد المكتوب"
+        }
+
         val blockedByNews = News.blackout(news, nowMs)
         var ok: Sig.Cand? = null
-        if (blockedByNews == null) {
-            for (cd in list) {
+        if (blockedByNews == null && !stale) {
+            for (cd in use) {
                 if (cd.ok) {
                     ok = cd
                     break
@@ -985,7 +1104,15 @@ class MainActivity : Activity() {
             }
         }
 
-        if (blockedByNews != null) {
+        if (stale) {
+            topCard.background = Th.round(0xFF2A2410.toInt(), Th.CARD_EDGE, 18, this)
+            topT.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f)
+            topT.text = "بيانات قديمة"
+            topT.setTextColor(Th.ACC)
+            topSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            topSub.text = feed.staleWhy + "\nمفيش إشارات جديدة ولا تنبيهات لحد ما البيانات ترجع"
+            chart.setSignal(null, null, null, null, null)
+        } else if (blockedByNews != null) {
             topCard.background = Th.round(0xFF2A2410.toInt(), Th.CARD_EDGE, 18, this)
             topT.setTextSize(TypedValue.COMPLEX_UNIT_SP, 32f)
             topT.text = "لا تداول"
@@ -1018,16 +1145,16 @@ class MainActivity : Activity() {
             topT.text = "لا تداول"
             topT.setTextColor(Th.ACC)
             topSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
-            topSub.text = if (list.isEmpty()) "مفيش مرشحين"
-            else "أقوى مرشح " + list[0].score + "/100 · " +
-                (list[0].blockers.firstOrNull() ?: "الجودة أقل من المطلوب")
+            topSub.text = if (use.isEmpty()) "مفيش مرشحين"
+            else "أقوى مرشح " + use[0].score + "/100 · " +
+                (use[0].blockers.firstOrNull() ?: "الجودة أقل من المطلوب")
             chart.setSignal(null, null, null, null, null)
         }
 
         val sb = StringBuilder()
         var i = 0
-        while (i < list.size && i < 10) {
-            val cd = list[i]
+        while (i < use.size && i < 10) {
+            val cd = use[i]
             sb.append(i + 1).append(". ")
             sb.append(if (cd.dir == "buy") "شراء " else "بيع ").append(cd.tf)
             sb.append(" · ").append(cd.structure)
@@ -1037,7 +1164,7 @@ class MainActivity : Activity() {
             sb.append(" | TP2 ").append(fmt(cd.tp2)).append(" في ").append(cd.eta2)
             sb.append(" | TP3 ").append(fmt(cd.tp3)).append(" في ").append(cd.eta3)
             sb.append("\n   ")
-            if (cd.ok && blockedByNews == null) sb.append("مقبولة")
+            if (cd.ok && blockedByNews == null && !stale) sb.append("مقبولة")
             else if (blockedByNews != null) sb.append("موقوفة بسبب خبر قوي")
             else sb.append("مرفوضة: ").append(cd.blockers.joinToString(" · "))
             sb.append("\n")
@@ -1048,10 +1175,12 @@ class MainActivity : Activity() {
         tfT.text = diag
 
         diagBox.removeAllViews()
+        if (feed.spreadBlock.isNotEmpty()) diagBox.addView(chip(feed.spreadBlock, Th.ACC))
+        if (feed.spreadNote.isNotEmpty()) diagBox.addView(chip(feed.spreadNote, Th.MU))
         if (ok == null) {
             var j = 0
-            while (j < list.size && j < 4) {
-                val c = list[j]
+            while (j < use.size && j < 4) {
+                val c = use[j]
                 val hdr = (if (c.dir == "buy") "شراء " else "بيع ") + c.tf + " · " +
                     c.score + "/100"
                 val body = c.blockers.joinToString(" · ")
@@ -1063,9 +1192,14 @@ class MainActivity : Activity() {
             diagBox.addView(chip("مفيش موانع على أقوى مرشح", Th.MU))
         }
 
-        if (blockedByNews == null) Notifier.maybe(this, list)
+        if (!stale && blockedByNews == null) Notifier.maybe(this, use)
         chart.setData(c5)
-        logRefresh(list, c5, c15, c1h, blockedByNews == null)
+        if (stale) {
+            trackT.text = "التحليل متوقف: " + feed.staleWhy
+            rejT.text = "مفيش تسجيل جديد لحد ما البيانات ترجع"
+        } else {
+            logRefresh(use, c5, c15, c1h, blockedByNews == null)
+        }
         btn.isEnabled = true
         btn.text = "تحديث الآن"
         refreshing = false
@@ -1108,23 +1242,54 @@ class MainActivity : Activity() {
     }
 
     private fun calcRun() {
-        val bal = balE.text.toString().toDoubleOrNull()
         val pct = pctE.text.toString().toDoubleOrNull()
         val stop = stopE.text.toString().toDoubleOrNull()
-        if (bal == null || pct == null || stop == null) {
+        val typed = balE.text.toString().toDoubleOrNull()
+        val acc = bridgeAcc
+        if (pct == null || stop == null) {
+            riskT.text = "اكتب النسبة والوقف"
+            riskT.setTextColor(Th.MU)
+            return
+        }
+        if (acc == null && typed == null) {
             riskT.text = "اكتب الرصيد والنسبة والوقف"
             riskT.setTextColor(Th.MU)
             return
         }
-        val r = Risk.size(bal, pct, stop)
-        if (r.ok) {
+        // The bridge reports the account in its own currency; a cent account reports cents.
+        val factor = if (acc != null && acc.currency.equals("USC", true)) 100.0 else 1.0
+        val balUsc = if (acc != null) acc.balance / factor * 100.0 else (typed ?: 0.0)
+        val r = Risk.size(balUsc, pct, stop)
+        if (!r.ok) {
+            riskT.setTextColor(Th.ACC)
+            riskT.text = r.msg
+            return
+        }
+        if (acc == null) {
             riskT.setTextColor(Th.UP)
             riskT.text = "الرصيد " + fmt(r.equity) + "$ · المخاطرة " + fmt(r.risk) + "$\n" +
                 "اللوت " + fmt(r.lots) + " · خسارة/لوت " + fmt(r.lossPerLot) + "$\n" +
                 "الخسارة عند الوقف " + fmt(r.lots * r.lossPerLot) + "$"
-        } else {
-            riskT.setTextColor(Th.ACC)
-            riskT.text = r.msg
+            return
         }
+        val eq = acc.equity / factor
+        val free = acc.marginFree / factor
+        val loss = r.lots * r.lossPerLot
+        val freeAfter = free - loss
+        val sb = StringBuilder()
+        sb.append("من الجسر (").append(if (acc.currency.isBlank()) "عملة الحساب" else acc.currency).append(")\n")
+        sb.append("الرصيد ").append(fmt(acc.balance / factor)).append("$ · الإكويتي ").append(fmt(eq))
+        sb.append("$ · الهامش الحر ").append(fmt(free)).append("$\n")
+        sb.append("المخاطرة ").append(fmt(r.risk)).append("$ · اللوت ").append(fmt(r.lots))
+        sb.append(" · خسارة/لوت ").append(fmt(r.lossPerLot)).append("$\n")
+        sb.append("الخسارة عند الوقف ").append(fmt(loss)).append("$ · الهامش الحر بعد الصفقة ")
+        sb.append(fmt(freeAfter)).append("$")
+        if (freeAfter < 0.3 * eq) {
+            sb.append("\nتحذير: الهامش الحر بعد الصفقة أقل من 30% من الإكويتي")
+            riskT.setTextColor(Th.ACC)
+        } else {
+            riskT.setTextColor(Th.UP)
+        }
+        riskT.text = sb.toString()
     }
 }
