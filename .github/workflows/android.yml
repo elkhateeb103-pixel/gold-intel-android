@@ -41,7 +41,17 @@ jobs:
           gradle-version: '8.7'
 
       - name: Assemble
-        run: gradle assembleDebug --no-daemon --stacktrace --info
+        run: |
+          for i in 1 2 3; do
+            echo "gradle attempt $i"
+            if gradle assembleDebug --no-daemon --stacktrace; then
+              exit 0
+            fi
+            echo "attempt $i failed, retrying in 30s"
+            sleep 30
+          done
+          echo "assemble failed after 3 attempts"
+          exit 1
 
       - name: Keep APK
         run: cp app/build/outputs/apk/debug/app-debug.apk gold-intel.apk
