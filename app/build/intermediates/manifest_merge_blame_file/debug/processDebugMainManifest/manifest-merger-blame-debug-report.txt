@@ -1,0 +1,81 @@
+1<?xml version="1.0" encoding="utf-8"?>
+2<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+3    package="ai.goldintel"
+4    android:versionCode="33"
+5    android:versionName="9.1" >
+6
+7    <uses-sdk
+8        android:minSdkVersion="23"
+9        android:targetSdkVersion="34" />
+10
+11    <uses-permission android:name="android.permission.INTERNET" />
+11-->/home/runner/work/gold-intel-android/gold-intel-android/app/src/main/AndroidManifest.xml:4:5-67
+11-->/home/runner/work/gold-intel-android/gold-intel-android/app/src/main/AndroidManifest.xml:4:22-64
+12    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+12-->/home/runner/work/gold-intel-android/gold-intel-android/app/src/main/AndroidManifest.xml:5:5-77
+12-->/home/runner/work/gold-intel-android/gold-intel-android/app/src/main/AndroidManifest.xml:5:22-74
+13    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+13-->/home/runner/work/gold-intel-android/gold-intel-android/app/src/main/AndroidManifest.xml:6:5-77
+13-->/home/runner/work/gold-intel-android/gold-intel-android/app/src/main/AndroidManifest.xml:6:22-74
+14    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+14-->/home/runner/work/gold-intel-android/gold-intel-android/app/src/main/AndroidManifest.xml:7:5-87
+14-->/home/runner/work/gold-intel-android/gold-intel-android/app/src/main/AndroidManifest.xml:7:22-84
+15
+16    <application
+16-->/home/runner/work/gold-intel-android/gold-intel-android/app/src/main/AndroidManifest.xml:9:5-37:19
+17        android:allowBackup="false"
+17-->/home/runner/work/gold-intel-android/gold-intel-android/app/src/main/AndroidManifest.xml:10:9-36
+18        android:debuggable="true"
+19        android:extractNativeLibs="false"
+20        android:label="Gold Intel"
+20-->/home/runner/work/gold-intel-android/gold-intel-android/app/src/main/AndroidManifest.xml:11:9-35
+21        android:supportsRtl="true"
+21-->/home/runner/work/gold-intel-android/gold-intel-android/app/src/main/AndroidManifest.xml:12:9-35
+22        android:theme="@android:style/Theme.Material.NoActionBar"
+22-->/home/runner/work/gold-intel-android/gold-intel-android/app/src/main/AndroidManifest.xml:14:9-66
+23        android:usesCleartextTraffic="true" >
+23-->/home/runner/work/gold-intel-android/gold-intel-android/app/src/main/AndroidManifest.xml:13:9-44
+24        <activity
+24-->/home/runner/work/gold-intel-android/gold-intel-android/app/src/main/AndroidManifest.xml:16:9-25:20
+25            android:name="ai.goldintel.MainActivity"
+25-->/home/runner/work/gold-intel-android/gold-intel-android/app/src/main/AndroidManifest.xml:17:13-41
+26            android:configChanges="orientation|screenSize|keyboardHidden"
+26-->/home/runner/work/gold-intel-android/gold-intel-android/app/src/main/AndroidManifest.xml:19:13-74
+27            android:exported="true"
+27-->/home/runner/work/gold-intel-android/gold-intel-android/app/src/main/AndroidManifest.xml:18:13-36
+28            android:windowSoftInputMode="adjustResize" >
+28-->/home/runner/work/gold-intel-android/gold-intel-android/app/src/main/AndroidManifest.xml:20:13-55
+29            <intent-filter>
+29-->/home/runner/work/gold-intel-android/gold-intel-android/app/src/main/AndroidManifest.xml:21:13-24:29
+30                <action android:name="android.intent.action.MAIN" />
+30-->/home/runner/work/gold-intel-android/gold-intel-android/app/src/main/AndroidManifest.xml:22:17-69
+30-->/home/runner/work/gold-intel-android/gold-intel-android/app/src/main/AndroidManifest.xml:22:25-66
+31
+32                <category android:name="android.intent.category.LAUNCHER" />
+32-->/home/runner/work/gold-intel-android/gold-intel-android/app/src/main/AndroidManifest.xml:23:17-77
+32-->/home/runner/work/gold-intel-android/gold-intel-android/app/src/main/AndroidManifest.xml:23:27-74
+33            </intent-filter>
+34        </activity>
+35
+36        <service
+36-->/home/runner/work/gold-intel-android/gold-intel-android/app/src/main/AndroidManifest.xml:27:9-30:56
+37            android:name="ai.goldintel.ScanService"
+37-->/home/runner/work/gold-intel-android/gold-intel-android/app/src/main/AndroidManifest.xml:28:13-40
+38            android:exported="false"
+38-->/home/runner/work/gold-intel-android/gold-intel-android/app/src/main/AndroidManifest.xml:29:13-37
+39            android:foregroundServiceType="dataSync" />
+39-->/home/runner/work/gold-intel-android/gold-intel-android/app/src/main/AndroidManifest.xml:30:13-53
+40
+41        <provider
+41-->/home/runner/work/gold-intel-android/gold-intel-android/app/src/main/AndroidManifest.xml:32:9-36:50
+42            android:name="ai.goldintel.ExportProvider"
+42-->/home/runner/work/gold-intel-android/gold-intel-android/app/src/main/AndroidManifest.xml:33:13-43
+43            android:authorities="ai.goldintel.files"
+43-->/home/runner/work/gold-intel-android/gold-intel-android/app/src/main/AndroidManifest.xml:34:13-53
+44            android:exported="false"
+44-->/home/runner/work/gold-intel-android/gold-intel-android/app/src/main/AndroidManifest.xml:35:13-37
+45            android:grantUriPermissions="true" />
+45-->/home/runner/work/gold-intel-android/gold-intel-android/app/src/main/AndroidManifest.xml:36:13-47
+46    </application>
+47
+48</manifest>

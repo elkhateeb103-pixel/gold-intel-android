@@ -1,0 +1,7 @@
+ai.goldintel.app-pngs-0 /home/runner/work/gold-intel-android/gold-intel-android/app/build/generated/res/pngs/debug
+ai.goldintel.app-resValues-1 /home/runner/work/gold-intel-android/gold-intel-android/app/build/generated/res/resValues/debug
+ai.goldintel.app-packageDebugResources-2 /home/runner/work/gold-intel-android/gold-intel-android/app/build/intermediates/incremental/debug/packageDebugResources/merged.dir
+ai.goldintel.app-packageDebugResources-3 /home/runner/work/gold-intel-android/gold-intel-android/app/build/intermediates/incremental/debug/packageDebugResources/stripped.dir
+ai.goldintel.app-debug-4 /home/runner/work/gold-intel-android/gold-intel-android/app/build/intermediates/merged_res/debug/mergeDebugResources
+ai.goldintel.app-debug-5 /home/runner/work/gold-intel-android/gold-intel-android/app/src/debug/res
+ai.goldintel.app-main-6 /home/runner/work/gold-intel-android/gold-intel-android/app/src/main/res

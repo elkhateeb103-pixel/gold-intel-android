@@ -578,6 +578,9 @@ class MainActivity : Activity() {
     private var lastCsv = ""
     private var bridgeAcc: Bacc? = null
     private var lastCands: List<Sig.Cand>? = null
+    private var snapFeed: Feed? = null
+    private var snapNews: List<News.Event> = emptyList()
+    private var snapAt = 0L
 
     private val tabs = ArrayList<TextView>()
     private val groups = ArrayList<ArrayList<View>>()
@@ -851,6 +854,9 @@ class MainActivity : Activity() {
         val shareB = Th.action(this, "مشاركة")
         shareB.setOnClickListener { shareCsv() }
         tc.addView(shareB)
+        val pallyB = Th.action(this, "شارك مع بولي")
+        pallyB.setOnClickListener { shareSnapshot() }
+        tc.addView(pallyB)
         fileT = Th.text(this, "الملف يتحفظ في مجلد التطبيق الخارجي", 10.5f, Th.MU)
         fileT.setPadding(0, Th.dp(this, 6), 0, 0)
         tc.addView(fileT)
@@ -1129,6 +1135,9 @@ class MainActivity : Activity() {
         status.text = "آخر تحديث " + f.format(Date(nowMs)) + " · عمر آخر شمعة " +
             String.format(Locale.US, "%.1f", ageSec / 60.0) + " دقيقة · " + c5.size + " شمعة 5m"
         status.setTextColor(Th.MU)
+        snapFeed = feed
+        snapNews = news
+        snapAt = nowMs
 
         ctxT.text = Ctx.text(ctx.filter { it.symbol != "SI=F" })
         techT.text = Eight.techText(use, c5, c1h, px, ctx, nowMs)
@@ -1326,6 +1335,30 @@ class MainActivity : Activity() {
             fileT.setTextColor(Th.ACC)
             fileT.text = "المشاركة فشلت: " + (e.message ?: "خطأ")
         }
+    }
+
+    /** One tap: the snapshot of the last refresh goes to the Android share sheet, never straight to an app. */
+    private fun shareSnapshot() {
+        val f = snapFeed
+        if (f == null) {
+            status.text = "لسه مفيش تحليل كامل - استنى أول تحديث وبعدين ابعت اللقطة"
+            return
+        }
+        val body = try {
+            Snap.text(lastCands ?: emptyList(), f, snapNews, snapAt)
+        } catch (e: Exception) {
+            fileT.setTextColor(Th.ACC)
+            fileT.text = "بناء اللقطة فشل: " + (e.message ?: "خطأ")
+            return
+        }
+        if (!Snap.share(this, body)) {
+            fileT.setTextColor(Th.ACC)
+            fileT.text = "مفيش تطبيق يشارك نص عادي على الجهاز"
+            return
+        }
+        fileT.setTextColor(Th.TX)
+        fileT.text = "اللقطة " + body.length + " حرف · اختار تيليجرام وابعت لبولي"
+        status.text = "اتفتح شيت المشاركة - اختار التطبيق"
     }
 
     private fun copyReport() {
