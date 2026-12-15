@@ -90,10 +90,10 @@ object SigPage {
     }
 
     private fun card(host: Activity, c: Sig.Cand, prob: String?,
-                     news: List<News.Event>, at: Long): MCard {
+                     news: List<News.Event>, at: Long): LinearLayout {
         val v = Th.card(host)
         v.layoutDirection = LinearLayout.LAYOUT_DIRECTION_RTL
-        if (c.ok) v.glow(Th.UP)
+        if (c.ok) v.background = Th.glow(host, Th.UP)
 
         val title = Th.label(host, side(c.dir) + " " + c.tf + " · الجودة " + c.score + "/100",
             Th.Ts.HEADLINE, if (c.dir == "buy") Th.UP else Th.DN, true)

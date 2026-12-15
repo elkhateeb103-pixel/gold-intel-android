@@ -1,0 +1,702 @@
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index 043188c..e037d5d 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -11,8 +11,8 @@ android {
+         applicationId = "ai.goldintel"
+         minSdk = 23
+         targetSdk = 34
+-        versionCode = 47
+-        versionName = "16.2"
++        versionCode = 50
++        versionName = "17.2"
+     }
+ 
+     buildTypes {
+@@ -28,3 +28,10 @@ android {
+         jvmTarget = "17"
+     }
+ }
++
++dependencies {
++    implementation("com.google.android.material:material:1.11.0")
++    implementation("androidx.appcompat:appcompat:1.6.1")
++    implementation("androidx.core:core-ktx:1.12.0")
++    implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.1.0")
++}
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index 4316c72..187a6eb 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -11,7 +11,7 @@
+         android:label="Gold Intel"
+         android:supportsRtl="true"
+         android:usesCleartextTraffic="true"
+-        android:theme="@android:style/Theme.Material.NoActionBar">
++        android:theme="@style/Theme.GoldIntel">
+ 
+         <activity
+             android:name=".MainActivity"
+diff --git a/app/src/main/java/ai/goldintel/AppMain.kt b/app/src/main/java/ai/goldintel/AppMain.kt
+index 04fceab..2854a53 100644
+--- a/app/src/main/java/ai/goldintel/AppMain.kt
++++ b/app/src/main/java/ai/goldintel/AppMain.kt
+@@ -2,6 +2,13 @@ package ai.goldintel
+ 
+ import android.Manifest
+ import android.app.Activity
++import android.content.res.ColorStateList
++import com.google.android.material.bottomnavigation.BottomNavigationView
++import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
++import com.google.android.material.bottomsheet.BottomSheetDialog
++import com.google.android.material.chip.Chip
++import com.google.android.material.snackbar.Snackbar
++import com.google.android.material.navigation.NavigationBarView
+ import android.content.ClipData
+ import android.content.Context
+ import android.content.ClipboardManager
+@@ -26,6 +33,7 @@ import android.widget.EditText
+ import android.widget.LinearLayout
+ import android.widget.ScrollView
+ import android.widget.TextView
++import androidx.appcompat.app.AppCompatActivity
+ import java.text.SimpleDateFormat
+ import java.util.Date
+ import java.util.Locale
+@@ -1315,7 +1323,7 @@ class FlowRow(ctx: Activity) : ViewGroup(ctx) {
+     }
+ }
+ 
+-class MainActivity : Activity() {
++class MainActivity : AppCompatActivity() {
+ 
+     private lateinit var status: TextView
+     private lateinit var priceT: TextView
+@@ -1323,10 +1331,10 @@ class MainActivity : Activity() {
+     private lateinit var srcT: TextView
+     private lateinit var spreadT: TextView
+     private lateinit var staleT: TextView
+-    private lateinit var topCard: LinearLayout
++    private lateinit var topCard: MCard
+     private lateinit var topT: TextView
+     private lateinit var topSub: TextView
+-    private lateinit var autoCard: LinearLayout
++    private lateinit var autoCard: MCard
+     private lateinit var listT: TextView
+     private lateinit var tfT: TextView
+     private lateinit var diagBox: FlowRow
+@@ -1349,6 +1357,7 @@ class MainActivity : Activity() {
+     private lateinit var testBtn: Button
+     private lateinit var content: LinearLayout
+     private lateinit var scroll: ScrollView
++    private lateinit var swipe: SwipeRefreshLayout
+     private lateinit var trackT: TextView
+     private lateinit var rejT: TextView
+     private lateinit var techT: TextView
+@@ -1377,6 +1386,7 @@ class MainActivity : Activity() {
+ 
+     private val tabs = ArrayList<TextView>()
+     private val groups = ArrayList<ArrayList<View>>()
++    private var navBar: BottomNavigationView? = null
+     private var active = -1
+     private var flashSeq = 0
+     private val flashUp = 0x5516C784
+@@ -1455,7 +1465,7 @@ class MainActivity : Activity() {
+     }
+ 
+     /** One card, one look: surface, padding, gap and header all come from the design system. */
+-    private fun head(caption: String): LinearLayout {
++    private fun head(caption: String): MCard {
+         val body = Th.card(this)
+         body.addView(Th.sectionHeader(this, caption))
+         return body
+@@ -1463,6 +1473,27 @@ class MainActivity : Activity() {
+ 
+     private fun chip(text: String, color: Int): TextView = Th.pill(this, text, color, false)
+ 
++    /** A real Material Chip for the two rows the user taps: pill shape, ripple, checked paint. */
++    private fun chipView(label: String): Chip {
++        val c = Chip(this)
++        c.text = label
++        c.isCheckable = false
++        c.isClickable = true
++        c.chipStrokeWidth = 0f
++        c.setTextSize(TypedValue.COMPLEX_UNIT_SP, Th.Ts.LABEL)
++        c.setTextColor(Th.TX)
++        return c
++    }
++
++    private fun paintChip(t: TextView, on: Boolean) {
++        if (t is Chip) {
++            t.chipBackgroundColor = ColorStateList.valueOf(if (on) Th.ACC else 0xFF1A2129.toInt())
++        } else {
++            t.background = Th.round(if (on) Th.ACC else 0xFF1A2129.toInt(), Th.CARD_EDGE, 12, this)
++        }
++        t.setTextColor(if (on) 0xFF12161B.toInt() else Th.TX)
++    }
++
+     private fun tab(label: String): TextView {
+         val t = Th.navTab(this, label, false)
+         val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+@@ -1486,13 +1517,8 @@ class MainActivity : Activity() {
+         active = i
+         content.removeAllViews()
+         for (v in groups[i]) content.addView(v)
+-        var k = 0
+-        while (k < tabs.size) {
+-            val on = k == i
+-            Th.paintNavTab(tabs[k], on, this)
+-            if (on) Th.pop(tabs[k])
+-            k = k + 1
+-        }
++        val bar = navBar
++        if (bar != null && bar.selectedItemId != i + 1) bar.selectedItemId = i + 1
+         Th.fadeIn(content, 150L)
+         Th.revealAll(content, 8, 170L, 12L)
+         scroll.scrollTo(0, 0)
+@@ -1514,6 +1540,8 @@ class MainActivity : Activity() {
+         outer.setPadding(Th.dp(this, Th.Sp.L), Th.dp(this, Th.Sp.XL), Th.dp(this, Th.Sp.L), 0)
+ 
+         // The thin app bar: the app name, the live price, and one dot for where that price came from.
++        val toolbar = com.google.android.material.appbar.MaterialToolbar(this)
++        toolbar.setBackgroundColor(0)
+         val appBar = LinearLayout(this)
+         appBar.orientation = LinearLayout.HORIZONTAL
+         appBar.gravity = Gravity.CENTER_VERTICAL
+@@ -1529,7 +1557,8 @@ class MainActivity : Activity() {
+         appBar.addView(View(this), LinearLayout.LayoutParams(0, Th.dp(this, 1), 1f))
+         barPrice = Th.number(this, "—", Th.Ts.NUM_M, Th.TEXT_PRIMARY, true)
+         appBar.addView(barPrice)
+-        outer.addView(appBar)
++        toolbar.addView(appBar)
++        outer.addView(toolbar)
+ 
+         // The three targets are pinned left-to-right, so RTL does not reverse them on screen.
+         val targets = "\u202A" + Tune.TP1_LABEL + " · " + Tune.TP2_LABEL + " · " +
+@@ -1551,7 +1580,12 @@ class MainActivity : Activity() {
+         scroll.addView(content)
+         val svlp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+         svlp.topMargin = Th.dp(this, 8)
+-        outer.addView(scroll, svlp)
++        swipe = SwipeRefreshLayout(this)
++        swipe.setOnRefreshListener { refresh() }
++        swipe.setColorSchemeColors(Th.ACCENT, Th.UP, Th.DN)
++        swipe.setProgressBackgroundColorSchemeColor(Th.SURFACE_ELEV)
++        swipe.addView(scroll)
++        outer.addView(swipe, svlp)
+ 
+         val pc = head("السعر اللحظي")
+         priceT = Th.number(this, "—", Th.Ts.NUM_XL, Th.TEXT_PRIMARY, true)
+@@ -1569,16 +1603,17 @@ class MainActivity : Activity() {
+         staleT = Th.text(this, "", 10.5f, Th.MU)
+         staleT.setPadding(0, Th.dp(this, 4), 0, 0)
+         pc.addView(staleT)
++        val chartCard = head("الشارت")
+         chart = ChartView(this)
+         val clp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Th.dp(this, 240))
+         clp.topMargin = Th.dp(this, 10)
+-        pc.addView(chart, clp)
++        chartCard.addView(chart, clp)
+         chartToggle = Th.action(this, "إظهار التحليل على الشارت")
+         chartToggle.setOnClickListener {
+             chart.showAnalysis = !chart.showAnalysis
+             paintChartToggle()
+         }
+-        pc.addView(chartToggle)
++        chartCard.addView(chartToggle)
+         paintChartToggle()
+ 
+         // 15.3: the drawing tools and the oscillator choice, one chip each.
+@@ -1586,16 +1621,10 @@ class MainActivity : Activity() {
+         val toolKeys = arrayListOf(Tools.HLINE, Tools.TREND, Tools.RECT, Tools.FIB)
+         val toolChips = ArrayList<TextView>()
+         fun paintToolChips() {
+-            for (t in toolChips) {
+-                val on = t.tag == chart.toolOn()
+-                t.setTextColor(if (on) 0xFF12161B.toInt() else Th.TX)
+-                t.background = Th.round(if (on) Th.ACC else 0xFF1A2129.toInt(),
+-                    Th.CARD_EDGE, 12, this)
+-            }
++            for (t in toolChips) paintChip(t, t.tag == chart.toolOn())
+         }
+         for (k in toolKeys) {
+-            val t = Th.text(this, Tools.label(k), 11f, Th.TX)
+-            t.setPadding(Th.dp(this, 10), Th.dp(this, 6), Th.dp(this, 10), Th.dp(this, 6))
++            val t = chipView(Tools.label(k))
+             t.tag = k
+             t.isClickable = true
+             t.setOnClickListener {
+@@ -1612,22 +1641,16 @@ class MainActivity : Activity() {
+         clearT.setOnClickListener { chart.clearDrawings() }
+         toolRow.addView(clearT)
+         paintToolChips()
+-        pc.addView(toolRow)
++        chartCard.addView(toolRow)
+ 
+         val oscRow = FlowRow(this)
+         val oscNames = arrayListOf("RSI", "MACD", "Stoch")
+         val oscChips = ArrayList<TextView>()
+         fun paintOscChips() {
+-            for (t in oscChips) {
+-                val on = t.tag == chart.oscOn()
+-                t.setTextColor(if (on) 0xFF12161B.toInt() else Th.TX)
+-                t.background = Th.round(if (on) Th.ACC else 0xFF1A2129.toInt(),
+-                    Th.CARD_EDGE, 12, this)
+-            }
++            for (t in oscChips) paintChip(t, t.tag == chart.oscOn())
+         }
+         for (nm in oscNames) {
+-            val t = Th.text(this, nm, 11f, Th.TX)
+-            t.setPadding(Th.dp(this, 10), Th.dp(this, 6), Th.dp(this, 10), Th.dp(this, 6))
++            val t = chipView(nm)
+             t.tag = nm
+             t.isClickable = true
+             t.setOnClickListener {
+@@ -1638,11 +1661,11 @@ class MainActivity : Activity() {
+             oscRow.addView(t)
+         }
+         paintOscChips()
+-        pc.addView(oscRow)
++        chartCard.addView(oscRow)
+         val hint = Th.text(this, "اضغط مطول على الشارت وبعدين اسحب عشان ترسم · " +
+             "كل رسمة بتتحفظ على الفريم بتاعها", 10f, Th.MU)
+         hint.setPadding(0, Th.dp(this, 6), 0, 0)
+-        pc.addView(hint)
++        chartCard.addView(hint)
+ 
+         topCard = head("أفضل توصية")
+         topT = Th.text(this, "…", 21f, Th.ACC, true)
+@@ -1791,18 +1814,23 @@ class MainActivity : Activity() {
+         acctT = Th.text(this, "حساب الجسر غير متاح: الحاسبة شغالة بالرصيد المكتوب", 10.5f, Th.MU)
+         acctT.setPadding(0, Th.dp(this, 6), 0, 0)
+         rc.addView(acctT)
++        val riskBody = LinearLayout(this)
++        riskBody.orientation = LinearLayout.VERTICAL
++        val openCalc = Th.action(this, "حاسبة المخاطرة USC")
++        openCalc.setOnClickListener { openRiskSheet(riskBody) }
++        rc.addView(openCalc)
+         balE = field("الرصيد مثال 50000", "")
+-        rc.addView(balE)
++        riskBody.addView(balE)
+         pctE = field("نسبة المخاطرة %", "2")
+-        rc.addView(pctE)
++        riskBody.addView(pctE)
+         stopE = field("الوقف بالنقاط", "3")
+-        rc.addView(stopE)
++        riskBody.addView(stopE)
+         val calc = Th.action(this, "احسب اللوت", true)
+         calc.setOnClickListener { calcRun() }
+-        rc.addView(calc)
++        riskBody.addView(calc)
+         riskT = Th.text(this, "1 لوت سنت = 1 أونصة - بدون عمولة", 11f, Th.MU)
+         riskT.setPadding(0, Th.dp(this, 8), 0, 0)
+-        rc.addView(riskT)
++        riskBody.addView(riskT)
+ 
+         testBtn = Th.action(this, "اختبار الاتصال")
+         testBtn.setOnClickListener {
+@@ -1845,27 +1873,30 @@ class MainActivity : Activity() {
+         sg.addView(sigBox)
+ 
+         addGroup(pc, topCard, autoCard, nc, cc, foot)
++        addGroup(chartCard, foot)
++        addGroup(sg, foot)
+         addGroup(lc, bc, hcard, ccard, fc, dg, tech, tc, jc, stc, copyBtn, foot)
+         addGroup(brc, rc, testBtn, bgBtn, btn, foot)
+-        addGroup(sg, foot)
+ 
+-        val nav = LinearLayout(this)
+-        nav.orientation = LinearLayout.VERTICAL
+-        nav.background = Th.round(Th.SURFACE, 0, 0, this)
+-        nav.addView(Th.divider(this))
+-        val bar = LinearLayout(this)
+-        bar.orientation = LinearLayout.HORIZONTAL
+-        bar.setPadding(Th.dp(this, Th.Sp.XS), Th.dp(this, Th.Sp.S),
+-            Th.dp(this, Th.Sp.XS), Th.dp(this, Th.Sp.S))
+-        val names = arrayListOf("نظرة", "تحليل", "مخاطرة", "التوصيات")
++        val nav = BottomNavigationView(this)
++        nav.setBackgroundColor(Th.SURFACE)
++        nav.elevation = Th.dp(this, 8).toFloat()
++        nav.setItemIconSize(0)
++        val titles = arrayListOf("نظرة", "الشارت", "التوصيات", "تحليل", "مخاطرة")
+         var i = 0
+-        while (i < names.size) {
+-            val t = tab(names[i])
+-            tabs.add(t)
+-            bar.addView(t)
++        while (i < titles.size) {
++            nav.menu.add(0, i + 1, i, titles[i])
+             i = i + 1
+         }
+-        nav.addView(bar)
++        nav.setLabelVisibilityMode(NavigationBarView.LABEL_VISIBILITY_LABELED)
++        nav.setItemTextColor(ColorStateList(
++            arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
++            intArrayOf(Th.ACCENT, Th.TEXT_SECONDARY)))
++        nav.setOnItemSelectedListener { item ->
++            select(item.itemId - 1)
++            true
++        }
++        navBar = nav
+         outer.addView(nav)
+ 
+         select(0)
+@@ -1907,6 +1938,7 @@ class MainActivity : Activity() {
+         btn.isEnabled = false
+         btn.text = "بيحدّث…"
+         refreshing = true
++        if (this::swipe.isInitialized) swipe.isRefreshing = true
+         histGo(false)
+         Thread {
+             try {
+@@ -1969,6 +2001,7 @@ class MainActivity : Activity() {
+                 val m = e.message ?: "خطأ"
+                 ui.post {
+                     refreshing = false
++                    if (this::swipe.isInitialized) swipe.isRefreshing = false
+                     status.text = "فشل الجلب: " + m + " - اضغط اختبار الاتصال"
+                     status.setTextColor(Th.ACC)
+                     btn.isEnabled = true
+@@ -2143,7 +2176,7 @@ class MainActivity : Activity() {
+         }
+ 
+         if (blockedByNews != null) {
+-            topCard.background = Th.glow(this, Th.ACCENT)
++            topCard.glow(Th.ACCENT)
+             topT.setTextSize(TypedValue.COMPLEX_UNIT_SP, 32f)
+             topT.text = "لا تداول"
+             topT.setTextColor(Th.ACC)
+@@ -2153,7 +2186,7 @@ class MainActivity : Activity() {
+             chart.setSignal(null, null, null, null, null)
+             topKv.removeAllViews()
+         } else if (use.isEmpty()) {
+-            topCard.background = Th.glow(this, Th.ACCENT)
++            topCard.glow(Th.ACCENT)
+             topT.setTextSize(TypedValue.COMPLEX_UNIT_SP, 32f)
+             topT.text = "لا تداول"
+             topT.setTextColor(Th.ACC)
+@@ -2165,7 +2198,7 @@ class MainActivity : Activity() {
+             // The best candidate is always on the card. When it is refused, the reasons sit under
+             // it as one line; a late source adds its own warning line instead of taking over.
+             val c = ok ?: use[0]
+-            topCard.background = Th.glow(this, if (c.dir == "buy") Th.UP else Th.DN)
++            topCard.glow(if (c.dir == "buy") Th.UP else Th.DN)
+             topT.setTextSize(TypedValue.COMPLEX_UNIT_SP, 21f)
+             topT.text = (if (c.dir == "buy") "شراء " else "بيع ") + c.tf + " · " + c.structure
+             topT.setTextColor(if (c.dir == "buy") Th.UP else Th.DN)
+@@ -2253,6 +2286,7 @@ class MainActivity : Activity() {
+         btn.isEnabled = true
+         btn.text = "تحديث الآن"
+         refreshing = false
++        if (this::swipe.isInitialized) swipe.isRefreshing = false
+         // The first time a card appears after a refresh it fades in and rises 8dp.
+         Th.revealAll(content, 8, 170L, 18L)
+     }
+@@ -2263,7 +2297,8 @@ class MainActivity : Activity() {
+      * stays where it is instead of taking the card with it. Same 12sp and colour as before.
+      */
+     private fun fillAuto(t: String) {
+-        if (autoCard.childCount > 1) autoCard.removeViews(1, autoCard.childCount - 1)
++        val cbody = autoCard.content
++        if (cbody.childCount > 1) cbody.removeViews(1, cbody.childCount - 1)
+         val parts = t.split("\n")
+         var i = 0
+         while (i < parts.size) {
+@@ -2271,7 +2306,7 @@ class MainActivity : Activity() {
+             if (line.trim().isNotEmpty()) {
+                 val v = Th.text(this, line, 12f, Th.TX)
+                 v.setPadding(0, Th.dp(this, if (i == 0) 8 else 2), 0, 0)
+-                autoCard.addView(v)
++                cbody.addView(v)
+             }
+             i = i + 1
+         }
+@@ -2325,6 +2360,15 @@ class MainActivity : Activity() {
+         }
+     }
+ 
++    /** A Material snackbar for the save and export confirmations. */
++    private fun note(msg: String) {
++        try {
++            if (msg.isBlank()) return
++            Snackbar.make(window.decorView, msg, Snackbar.LENGTH_LONG).show()
++        } catch (e: Exception) {
++        }
++    }
++
+     private fun exportCsv() {
+         val path = Eight.writeCsv(this)
+         if (path == null) {
+@@ -2336,6 +2380,7 @@ class MainActivity : Activity() {
+         fileT.setTextColor(Th.UP)
+         fileT.text = "الملف: " + path
+         status.text = "اتصدّر " + Logs.all(this).size + " إشارة إلى " + path
++        note(fileT.text.toString())
+     }
+ 
+     private fun shareCsv() {
+@@ -2355,6 +2400,7 @@ class MainActivity : Activity() {
+             fileT.setTextColor(Th.ACC)
+             fileT.text = "المشاركة فشلت: " + (e.message ?: "خطأ")
+         }
++        note(fileT.text.toString())
+     }
+ 
+     /** One tap: the snapshot of the last refresh goes to the Android share sheet, never straight to an app. */
+@@ -2379,6 +2425,7 @@ class MainActivity : Activity() {
+         fileT.setTextColor(Th.TX)
+         fileT.text = "اللقطة " + body.length + " حرف · اختار تيليجرام وابعت لبولي"
+         status.text = "اتفتح شيت المشاركة - اختار التطبيق"
++        note(status.text.toString())
+     }
+ 
+     /** The self-test runs off the UI thread on the data already on screen, then copies
+@@ -2436,6 +2483,23 @@ class MainActivity : Activity() {
+         } catch (e: Exception) {
+             status.text = "نسخ التقرير فشل: " + (e.message ?: "خطأ")
+         }
++        note(status.text.toString())
++    }
++
++    /** The risk inputs, in a Material bottom sheet: the same fields, the same numbers. */
++    private fun openRiskSheet(body: LinearLayout) {
++        val parent = body.parent
++        if (parent is ViewGroup) parent.removeView(body)
++        val sheet = BottomSheetDialog(this)
++        val host = LinearLayout(this)
++        host.orientation = LinearLayout.VERTICAL
++        host.setBackgroundColor(Th.SURFACE)
++        host.setPadding(Th.dp(this, Th.Sp.L), Th.dp(this, Th.Sp.M),
++            Th.dp(this, Th.Sp.L), Th.dp(this, Th.Sp.L))
++        host.addView(Th.sectionHeader(this, "حاسبة المخاطرة USC"))
++        host.addView(body)
++        sheet.setContentView(host)
++        sheet.show()
+     }
+ 
+     private fun calcRun() {
+diff --git a/app/src/main/java/ai/goldintel/SigPage.kt b/app/src/main/java/ai/goldintel/SigPage.kt
+index 80e35f7..d0b0586 100644
+--- a/app/src/main/java/ai/goldintel/SigPage.kt
++++ b/app/src/main/java/ai/goldintel/SigPage.kt
+@@ -90,10 +90,10 @@ object SigPage {
+     }
+ 
+     private fun card(host: Activity, c: Sig.Cand, prob: String?,
+-                     news: List<News.Event>, at: Long): LinearLayout {
++                     news: List<News.Event>, at: Long): MCard {
+         val v = Th.card(host)
+         v.layoutDirection = LinearLayout.LAYOUT_DIRECTION_RTL
+-        if (c.ok) v.background = Th.glow(host, Th.UP)
++        if (c.ok) v.glow(Th.UP)
+ 
+         val title = Th.label(host, side(c.dir) + " " + c.tf + " · الجودة " + c.score + "/100",
+             Th.Ts.HEADLINE, if (c.dir == "buy") Th.UP else Th.DN, true)
+diff --git a/app/src/main/java/ai/goldintel/Theme.kt b/app/src/main/java/ai/goldintel/Theme.kt
+index 8670bff..939edea 100644
+--- a/app/src/main/java/ai/goldintel/Theme.kt
++++ b/app/src/main/java/ai/goldintel/Theme.kt
+@@ -8,7 +8,12 @@ import android.graphics.drawable.GradientDrawable
+ import android.graphics.drawable.StateListDrawable
+ import android.util.TypedValue
+ import android.view.Gravity
++import android.content.res.ColorStateList
+ import android.view.View
++import android.view.ViewGroup
++import android.widget.FrameLayout
++import com.google.android.material.button.MaterialButton
++import com.google.android.material.card.MaterialCardView
+ import android.view.animation.AccelerateDecelerateInterpolator
+ import android.view.animation.DecelerateInterpolator
+ import android.widget.Button
+@@ -70,14 +75,16 @@ object Th {
+         const val PILL = 999
+     }
+ 
+-    /** Type scale, in sp. A number is always larger than the label that names it. */
++    /** Type scale, in sp, widened to the Material 3 steps: title, headline, body, label,
++     *  caption. A number is always larger than the label that names it, and prices keep their
++     *  own tabular sizes below so a tick never shifts a digit. */
+     object Ts {
+         const val APPBAR = 17f
+-        const val TITLE = 20f
+-        const val HEADLINE = 15f
+-        const val BODY = 12.5f
+-        const val LABEL = 11.5f
+-        const val CAPTION = 10.5f
++        const val TITLE = 22f
++        const val HEADLINE = 16f
++        const val BODY = 13.5f
++        const val LABEL = 12f
++        const val CAPTION = 11f
+         const val NUM_XL = 33f
+         const val NUM_L = 21f
+         const val NUM_M = 16f
+@@ -197,17 +204,21 @@ object Th {
+ 
+     /* ------------------------------------------------------------------ building blocks */
+ 
+-    /** A card: the surface, the 16dp padding and the 12dp gap all come from the tokens. */
+-    fun card(c: Context): LinearLayout {
+-        val body = LinearLayout(c)
+-        body.orientation = LinearLayout.VERTICAL
+-        body.background = cardBg(c)
+-        body.setPadding(dp(c, Sp.L), dp(c, Sp.L), dp(c, Sp.L), dp(c, Sp.L))
++    /** A card: a real MaterialCardView - 16dp radius, its own elevation and a 1dp edge - around
++     *  the same vertical body every card was already built on, so no call site changes. */
++    fun card(c: Context): MCard {
++        val card = MCard(c)
++        card.setCardBackgroundColor(SURFACE)
++        card.setCardElevation(dp(c, 3).toFloat())
++        card.setStrokeColor(CARD_EDGE)
++        card.setStrokeWidth(dp(c, 1))
++        card.setRadius(dp(c, Rad.CARD).toFloat())
++        card.content.setPadding(dp(c, Sp.L), dp(c, Sp.L), dp(c, Sp.L), dp(c, Sp.L))
+         val lp = LinearLayout.LayoutParams(
+             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+         lp.topMargin = dp(c, Sp.M)
+-        body.layoutParams = lp
+-        return body
++        card.layoutParams = lp
++        return card
+     }
+ 
+     /** A section header: a small accent bar and the title at the headline size. */
+@@ -267,18 +278,22 @@ object Th {
+         return v
+     }
+ 
+-    /** The primary and ghost buttons: same height, same radius, pressed state included. */
+-    fun action(c: Context, label: String, accent: Boolean = false): Button {
+-        val b = Button(c)
++    /** The primary and ghost buttons: MaterialButton, same height, same radius, real states. */
++    fun action(c: Context, label: String, accent: Boolean = false): MaterialButton {
++        val b = MaterialButton(c)
+         b.text = label
+         b.isAllCaps = false
+         b.setTextSize(TypedValue.COMPLEX_UNIT_SP, Ts.NUM_S)
+         b.setTextColor(if (accent) ON_ACCENT else TEXT_PRIMARY)
+         b.setTypeface(if (accent) sansBold() else sans())
+-        b.background = press(
+-            if (accent) ACCENT else SURFACE_ELEV,
+-            if (accent) 0xFFD2A006.toInt() else 0xFF232F3B.toInt(),
+-            if (accent) 0 else CARD_EDGE, Rad.CARD, c)
++        b.setCornerRadius(dp(c, Rad.CARD))
++        b.setInsetTop(0)
++        b.setInsetBottom(0)
++        b.backgroundTintList = ColorStateList.valueOf(if (accent) ACCENT else SURFACE_ELEV)
++        if (!accent) {
++            b.setStrokeWidth(dp(c, 1))
++            b.strokeColor = ColorStateList.valueOf(CARD_EDGE)
++        }
+         b.stateListAnimator = null
+         b.isClickable = true
+         val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(c, 46))
+@@ -360,3 +375,52 @@ object Th {
+         a.start()
+     }
+ }
++
++/**
++ * The card the whole app draws with: a MaterialCardView (16dp radius, elevation, 1dp edge)
++ * wrapped around the vertical body the cards were always built on, so every addView call
++ * already written in the app lands in the same place it did before.
++ */
++class MCard(c: Context) : MaterialCardView(c) {
++
++    /** The vertical body: exactly what Th.card(c) used to return. */
++    val content: LinearLayout = LinearLayout(c)
++
++    init {
++        content.orientation = LinearLayout.VERTICAL
++        content.layoutDirection = LinearLayout.LAYOUT_DIRECTION_RTL
++        setContentPadding(0, 0, 0, 0)
++        super.addView(content, FrameLayout.LayoutParams(
++            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
++    }
++
++    override fun addView(child: View) {
++        content.addView(child)
++    }
++
++    override fun addView(child: View, index: Int) {
++        content.addView(child)
++    }
++
++    override fun addView(child: View, params: ViewGroup.LayoutParams) {
++        content.addView(child, params)
++    }
++
++    override fun addView(child: View, index: Int, params: ViewGroup.LayoutParams) {
++        content.addView(child, params)
++    }
++
++    /** The glowing state of the best-candidate card: 2dp edge on the raised surface. */
++    fun glow(edge: Int) {
++        setCardBackgroundColor(Th.SURFACE_ELEV)
++        setStrokeColor(edge)
++        setStrokeWidth(Th.dp(context, 2))
++    }
++
++    /** Back to the plain surface with its 1dp edge. */
++    fun plain() {
++        setCardBackgroundColor(Th.SURFACE)
++        setStrokeColor(Th.CARD_EDGE)
++        setStrokeWidth(Th.dp(context, 1))
++    }
++}
+diff --git a/app/src/main/res/values/colors.xml b/app/src/main/res/values/colors.xml
+new file mode 100644
+index 0000000..fd17616
+--- /dev/null
++++ b/app/src/main/res/values/colors.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <!-- The palette the design system already draws with, now readable by Material too. -->
++    <color name="gold_bg">#FF07090C</color>
++    <color name="gold_surface">#FF10161D</color>
++    <color name="gold_surface_elev">#FF151E28</color>
++    <color name="gold_edge">#FF1E2833</color>
++    <color name="gold_divider">#FF1B2530</color>
++    <color name="gold_text">#FFE9EEF4</color>
++    <color name="gold_text_secondary">#FF8493A5</color>
++    <color name="gold_accent">#FFF0B90B</color>
++    <color name="gold_on_accent">#FF12161B</color>
++    <color name="gold_error">#FFEA3943</color>
++    <color name="gold_up">#FF16C784</color>
++</resources>
+diff --git a/app/src/main/res/values/themes.xml b/app/src/main/res/values/themes.xml
+new file mode 100644
+index 0000000..e624d14
+--- /dev/null
++++ b/app/src/main/res/values/themes.xml
+@@ -0,0 +1,28 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <!-- Material 3 under the app's own dark palette: every Material component that arrives
++         from 17.0 on takes its colour from these slots, never from a default. -->
++    <style name="Theme.GoldIntel" parent="Theme.Material3.DayNight.NoActionBar">
++        <item name="colorPrimary">@color/gold_accent</item>
++        <item name="colorOnPrimary">@color/gold_on_accent</item>
++        <item name="colorPrimaryContainer">@color/gold_surface_elev</item>
++        <item name="colorOnPrimaryContainer">@color/gold_text</item>
++        <item name="colorSecondary">@color/gold_accent</item>
++        <item name="colorOnSecondary">@color/gold_on_accent</item>
++        <item name="colorSurface">@color/gold_surface</item>
++        <item name="colorOnSurface">@color/gold_text</item>
++        <item name="colorSurfaceVariant">@color/gold_surface_elev</item>
++        <item name="colorOnSurfaceVariant">@color/gold_text_secondary</item>
++        <item name="colorOutline">@color/gold_edge</item>
++        <item name="colorSecondaryContainer">@color/gold_surface_elev</item>
++        <item name="colorOnSecondaryContainer">@color/gold_accent</item>
++        <item name="colorError">@color/gold_error</item>
++        <item name="colorOnError">@color/gold_text</item>
++        <item name="android:colorBackground">@color/gold_bg</item>
++        <item name="android:windowBackground">@color/gold_bg</item>
++        <item name="android:statusBarColor">@color/gold_bg</item>
++        <item name="android:navigationBarColor">@color/gold_bg</item>
++        <item name="android:windowLightStatusBar">false</item>
++        <item name="android:windowLightNavigationBar">false</item>
++    </style>
++</resources>

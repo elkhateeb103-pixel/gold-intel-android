@@ -2,13 +2,6 @@ package ai.goldintel
 
 import android.Manifest
 import android.app.Activity
-import android.content.res.ColorStateList
-import com.google.android.material.bottomnavigation.BottomNavigationView
-import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
-import com.google.android.material.bottomsheet.BottomSheetDialog
-import com.google.android.material.chip.Chip
-import com.google.android.material.snackbar.Snackbar
-import com.google.android.material.navigation.NavigationBarView
 import android.content.ClipData
 import android.content.Context
 import android.content.ClipboardManager
@@ -33,7 +26,6 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import androidx.appcompat.app.AppCompatActivity
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -1323,7 +1315,7 @@ class FlowRow(ctx: Activity) : ViewGroup(ctx) {
     }
 }
 
-class MainActivity : AppCompatActivity() {
+class MainActivity : Activity() {
 
     private lateinit var status: TextView
     private lateinit var priceT: TextView
@@ -1331,10 +1323,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var srcT: TextView
     private lateinit var spreadT: TextView
     private lateinit var staleT: TextView
-    private lateinit var topCard: MCard
+    private lateinit var topCard: LinearLayout
     private lateinit var topT: TextView
     private lateinit var topSub: TextView
-    private lateinit var autoCard: MCard
+    private lateinit var autoCard: LinearLayout
     private lateinit var listT: TextView
     private lateinit var tfT: TextView
     private lateinit var diagBox: FlowRow
@@ -1357,7 +1349,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var testBtn: Button
     private lateinit var content: LinearLayout
     private lateinit var scroll: ScrollView
-    private lateinit var swipe: SwipeRefreshLayout
     private lateinit var trackT: TextView
     private lateinit var rejT: TextView
     private lateinit var techT: TextView
@@ -1386,7 +1377,6 @@ class MainActivity : AppCompatActivity() {
 
     private val tabs = ArrayList<TextView>()
     private val groups = ArrayList<ArrayList<View>>()
-    private var navBar: BottomNavigationView? = null
     private var active = -1
     private var flashSeq = 0
     private val flashUp = 0x5516C784
@@ -1465,34 +1455,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** One card, one look: surface, padding, gap and header all come from the design system. */
-    private fun head(caption: String): MCard {
+    private fun head(caption: String): LinearLayout {
         val body = Th.card(this)
         body.addView(Th.sectionHeader(this, caption))
         return body
     }
 
     private fun chip(text: String, color: Int): TextView = Th.pill(this, text, color, false)
-
-    /** A real Material Chip for the two rows the user taps: pill shape, ripple, checked paint. */
-    private fun chipView(label: String): Chip {
-        val c = Chip(this)
-        c.text = label
-        c.isCheckable = false
-        c.isClickable = true
-        c.chipStrokeWidth = 0f
-        c.setTextSize(TypedValue.COMPLEX_UNIT_SP, Th.Ts.LABEL)
-        c.setTextColor(Th.TX)
-        return c
-    }
-
-    private fun paintChip(t: TextView, on: Boolean) {
-        if (t is Chip) {
-            t.chipBackgroundColor = ColorStateList.valueOf(if (on) Th.ACC else 0xFF1A2129.toInt())
-        } else {
-            t.background = Th.round(if (on) Th.ACC else 0xFF1A2129.toInt(), Th.CARD_EDGE, 12, this)
-        }
-        t.setTextColor(if (on) 0xFF12161B.toInt() else Th.TX)
-    }
 
     private fun tab(label: String): TextView {
         val t = Th.navTab(this, label, false)
@@ -1517,8 +1486,13 @@ class MainActivity : AppCompatActivity() {
         active = i
         content.removeAllViews()
         for (v in groups[i]) content.addView(v)
-        val bar = navBar
-        if (bar != null && bar.selectedItemId != i + 1) bar.selectedItemId = i + 1
+        var k = 0
+        while (k < tabs.size) {
+            val on = k == i
+            Th.paintNavTab(tabs[k], on, this)
+            if (on) Th.pop(tabs[k])
+            k = k + 1
+        }
         Th.fadeIn(content, 150L)
         Th.revealAll(content, 8, 170L, 12L)
         scroll.scrollTo(0, 0)
@@ -1540,8 +1514,6 @@ class MainActivity : AppCompatActivity() {
         outer.setPadding(Th.dp(this, Th.Sp.L), Th.dp(this, Th.Sp.XL), Th.dp(this, Th.Sp.L), 0)
 
         // The thin app bar: the app name, the live price, and one dot for where that price came from.
-        val toolbar = com.google.android.material.appbar.MaterialToolbar(this)
-        toolbar.setBackgroundColor(0)
         val appBar = LinearLayout(this)
         appBar.orientation = LinearLayout.HORIZONTAL
         appBar.gravity = Gravity.CENTER_VERTICAL
@@ -1557,8 +1529,7 @@ class MainActivity : AppCompatActivity() {
         appBar.addView(View(this), LinearLayout.LayoutParams(0, Th.dp(this, 1), 1f))
         barPrice = Th.number(this, "—", Th.Ts.NUM_M, Th.TEXT_PRIMARY, true)
         appBar.addView(barPrice)
-        toolbar.addView(appBar)
-        outer.addView(toolbar)
+        outer.addView(appBar)
 
         // The three targets are pinned left-to-right, so RTL does not reverse them on screen.
         val targets = "\u202A" + Tune.TP1_LABEL + " · " + Tune.TP2_LABEL + " · " +
@@ -1580,12 +1551,7 @@ class MainActivity : AppCompatActivity() {
         scroll.addView(content)
         val svlp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
         svlp.topMargin = Th.dp(this, 8)
-        swipe = SwipeRefreshLayout(this)
-        swipe.setOnRefreshListener { refresh() }
-        swipe.setColorSchemeColors(Th.ACCENT, Th.UP, Th.DN)
-        swipe.setProgressBackgroundColorSchemeColor(Th.SURFACE_ELEV)
-        swipe.addView(scroll)
-        outer.addView(swipe, svlp)
+        outer.addView(scroll, svlp)
 
         val pc = head("السعر اللحظي")
         priceT = Th.number(this, "—", Th.Ts.NUM_XL, Th.TEXT_PRIMARY, true)
@@ -1603,17 +1569,16 @@ class MainActivity : AppCompatActivity() {
         staleT = Th.text(this, "", 10.5f, Th.MU)
         staleT.setPadding(0, Th.dp(this, 4), 0, 0)
         pc.addView(staleT)
-        val chartCard = head("الشارت")
         chart = ChartView(this)
         val clp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Th.dp(this, 240))
         clp.topMargin = Th.dp(this, 10)
-        chartCard.addView(chart, clp)
+        pc.addView(chart, clp)
         chartToggle = Th.action(this, "إظهار التحليل على الشارت")
         chartToggle.setOnClickListener {
             chart.showAnalysis = !chart.showAnalysis
             paintChartToggle()
         }
-        chartCard.addView(chartToggle)
+        pc.addView(chartToggle)
         paintChartToggle()
 
         // 15.3: the drawing tools and the oscillator choice, one chip each.
@@ -1621,10 +1586,16 @@ class MainActivity : AppCompatActivity() {
         val toolKeys = arrayListOf(Tools.HLINE, Tools.TREND, Tools.RECT, Tools.FIB)
         val toolChips = ArrayList<TextView>()
         fun paintToolChips() {
-            for (t in toolChips) paintChip(t, t.tag == chart.toolOn())
+            for (t in toolChips) {
+                val on = t.tag == chart.toolOn()
+                t.setTextColor(if (on) 0xFF12161B.toInt() else Th.TX)
+                t.background = Th.round(if (on) Th.ACC else 0xFF1A2129.toInt(),
+                    Th.CARD_EDGE, 12, this)
+            }
         }
         for (k in toolKeys) {
-            val t = chipView(Tools.label(k))
+            val t = Th.text(this, Tools.label(k), 11f, Th.TX)
+            t.setPadding(Th.dp(this, 10), Th.dp(this, 6), Th.dp(this, 10), Th.dp(this, 6))
             t.tag = k
             t.isClickable = true
             t.setOnClickListener {
@@ -1641,16 +1612,22 @@ class MainActivity : AppCompatActivity() {
         clearT.setOnClickListener { chart.clearDrawings() }
         toolRow.addView(clearT)
         paintToolChips()
-        chartCard.addView(toolRow)
+        pc.addView(toolRow)
 
         val oscRow = FlowRow(this)
         val oscNames = arrayListOf("RSI", "MACD", "Stoch")
         val oscChips = ArrayList<TextView>()
         fun paintOscChips() {
-            for (t in oscChips) paintChip(t, t.tag == chart.oscOn())
+            for (t in oscChips) {
+                val on = t.tag == chart.oscOn()
+                t.setTextColor(if (on) 0xFF12161B.toInt() else Th.TX)
+                t.background = Th.round(if (on) Th.ACC else 0xFF1A2129.toInt(),
+                    Th.CARD_EDGE, 12, this)
+            }
         }
         for (nm in oscNames) {
-            val t = chipView(nm)
+            val t = Th.text(this, nm, 11f, Th.TX)
+            t.setPadding(Th.dp(this, 10), Th.dp(this, 6), Th.dp(this, 10), Th.dp(this, 6))
             t.tag = nm
             t.isClickable = true
             t.setOnClickListener {
@@ -1661,11 +1638,11 @@ class MainActivity : AppCompatActivity() {
             oscRow.addView(t)
         }
         paintOscChips()
-        chartCard.addView(oscRow)
+        pc.addView(oscRow)
         val hint = Th.text(this, "اضغط مطول على الشارت وبعدين اسحب عشان ترسم · " +
             "كل رسمة بتتحفظ على الفريم بتاعها", 10f, Th.MU)
         hint.setPadding(0, Th.dp(this, 6), 0, 0)
-        chartCard.addView(hint)
+        pc.addView(hint)
 
         topCard = head("أفضل توصية")
         topT = Th.text(this, "…", 21f, Th.ACC, true)
@@ -1814,23 +1791,18 @@ class MainActivity : AppCompatActivity() {
         acctT = Th.text(this, "حساب الجسر غير متاح: الحاسبة شغالة بالرصيد المكتوب", 10.5f, Th.MU)
         acctT.setPadding(0, Th.dp(this, 6), 0, 0)
         rc.addView(acctT)
-        val riskBody = LinearLayout(this)
-        riskBody.orientation = LinearLayout.VERTICAL
-        val openCalc = Th.action(this, "حاسبة المخاطرة USC")
-        openCalc.setOnClickListener { openRiskSheet(riskBody) }
-        rc.addView(openCalc)
         balE = field("الرصيد مثال 50000", "")
-        riskBody.addView(balE)
+        rc.addView(balE)
         pctE = field("نسبة المخاطرة %", "2")
-        riskBody.addView(pctE)
+        rc.addView(pctE)
         stopE = field("الوقف بالنقاط", "3")
-        riskBody.addView(stopE)
+        rc.addView(stopE)
         val calc = Th.action(this, "احسب اللوت", true)
         calc.setOnClickListener { calcRun() }
-        riskBody.addView(calc)
+        rc.addView(calc)
         riskT = Th.text(this, "1 لوت سنت = 1 أونصة - بدون عمولة", 11f, Th.MU)
         riskT.setPadding(0, Th.dp(this, 8), 0, 0)
-        riskBody.addView(riskT)
+        rc.addView(riskT)
 
         testBtn = Th.action(this, "اختبار الاتصال")
         testBtn.setOnClickListener {
@@ -1873,30 +1845,27 @@ class MainActivity : AppCompatActivity() {
         sg.addView(sigBox)
 
         addGroup(pc, topCard, autoCard, nc, cc, foot)
-        addGroup(chartCard, foot)
-        addGroup(sg, foot)
         addGroup(lc, bc, hcard, ccard, fc, dg, tech, tc, jc, stc, copyBtn, foot)
         addGroup(brc, rc, testBtn, bgBtn, btn, foot)
+        addGroup(sg, foot)
 
-        val nav = BottomNavigationView(this)
-        nav.setBackgroundColor(Th.SURFACE)
-        nav.elevation = Th.dp(this, 8).toFloat()
-        nav.setItemIconSize(0)
-        val titles = arrayListOf("نظرة", "الشارت", "التوصيات", "تحليل", "مخاطرة")
+        val nav = LinearLayout(this)
+        nav.orientation = LinearLayout.VERTICAL
+        nav.background = Th.round(Th.SURFACE, 0, 0, this)
+        nav.addView(Th.divider(this))
+        val bar = LinearLayout(this)
+        bar.orientation = LinearLayout.HORIZONTAL
+        bar.setPadding(Th.dp(this, Th.Sp.XS), Th.dp(this, Th.Sp.S),
+            Th.dp(this, Th.Sp.XS), Th.dp(this, Th.Sp.S))
+        val names = arrayListOf("نظرة", "تحليل", "مخاطرة", "التوصيات")
         var i = 0
-        while (i < titles.size) {
-            nav.menu.add(0, i + 1, i, titles[i])
+        while (i < names.size) {
+            val t = tab(names[i])
+            tabs.add(t)
+            bar.addView(t)
             i = i + 1
         }
-        nav.setLabelVisibilityMode(NavigationBarView.LABEL_VISIBILITY_LABELED)
-        nav.setItemTextColor(ColorStateList(
-            arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-            intArrayOf(Th.ACCENT, Th.TEXT_SECONDARY)))
-        nav.setOnItemSelectedListener { item ->
-            select(item.itemId - 1)
-            true
-        }
-        navBar = nav
+        nav.addView(bar)
         outer.addView(nav)
 
         select(0)
@@ -1938,7 +1907,6 @@ class MainActivity : AppCompatActivity() {
         btn.isEnabled = false
         btn.text = "بيحدّث…"
         refreshing = true
-        if (this::swipe.isInitialized) swipe.isRefreshing = true
         histGo(false)
         Thread {
             try {
@@ -2001,7 +1969,6 @@ class MainActivity : AppCompatActivity() {
                 val m = e.message ?: "خطأ"
                 ui.post {
                     refreshing = false
-                    if (this::swipe.isInitialized) swipe.isRefreshing = false
                     status.text = "فشل الجلب: " + m + " - اضغط اختبار الاتصال"
                     status.setTextColor(Th.ACC)
                     btn.isEnabled = true
@@ -2176,7 +2143,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         if (blockedByNews != null) {
-            topCard.glow(Th.ACCENT)
+            topCard.background = Th.glow(this, Th.ACCENT)
             topT.setTextSize(TypedValue.COMPLEX_UNIT_SP, 32f)
             topT.text = "لا تداول"
             topT.setTextColor(Th.ACC)
@@ -2186,7 +2153,7 @@ class MainActivity : AppCompatActivity() {
             chart.setSignal(null, null, null, null, null)
             topKv.removeAllViews()
         } else if (use.isEmpty()) {
-            topCard.glow(Th.ACCENT)
+            topCard.background = Th.glow(this, Th.ACCENT)
             topT.setTextSize(TypedValue.COMPLEX_UNIT_SP, 32f)
             topT.text = "لا تداول"
             topT.setTextColor(Th.ACC)
@@ -2198,7 +2165,7 @@ class MainActivity : AppCompatActivity() {
             // The best candidate is always on the card. When it is refused, the reasons sit under
             // it as one line; a late source adds its own warning line instead of taking over.
             val c = ok ?: use[0]
-            topCard.glow(if (c.dir == "buy") Th.UP else Th.DN)
+            topCard.background = Th.glow(this, if (c.dir == "buy") Th.UP else Th.DN)
             topT.setTextSize(TypedValue.COMPLEX_UNIT_SP, 21f)
             topT.text = (if (c.dir == "buy") "شراء " else "بيع ") + c.tf + " · " + c.structure
             topT.setTextColor(if (c.dir == "buy") Th.UP else Th.DN)
@@ -2286,7 +2253,6 @@ class MainActivity : AppCompatActivity() {
         btn.isEnabled = true
         btn.text = "تحديث الآن"
         refreshing = false
-        if (this::swipe.isInitialized) swipe.isRefreshing = false
         // The first time a card appears after a refresh it fades in and rises 8dp.
         Th.revealAll(content, 8, 170L, 18L)
     }
@@ -2297,8 +2263,7 @@ class MainActivity : AppCompatActivity() {
      * stays where it is instead of taking the card with it. Same 12sp and colour as before.
      */
     private fun fillAuto(t: String) {
-        val cbody = autoCard.content
-        if (cbody.childCount > 1) cbody.removeViews(1, cbody.childCount - 1)
+        if (autoCard.childCount > 1) autoCard.removeViews(1, autoCard.childCount - 1)
         val parts = t.split("\n")
         var i = 0
         while (i < parts.size) {
@@ -2306,7 +2271,7 @@ class MainActivity : AppCompatActivity() {
             if (line.trim().isNotEmpty()) {
                 val v = Th.text(this, line, 12f, Th.TX)
                 v.setPadding(0, Th.dp(this, if (i == 0) 8 else 2), 0, 0)
-                cbody.addView(v)
+                autoCard.addView(v)
             }
             i = i + 1
         }
@@ -2360,15 +2325,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** A Material snackbar for the save and export confirmations. */
-    private fun note(msg: String) {
-        try {
-            if (msg.isBlank()) return
-            Snackbar.make(window.decorView, msg, Snackbar.LENGTH_LONG).show()
-        } catch (e: Exception) {
-        }
-    }
-
     private fun exportCsv() {
         val path = Eight.writeCsv(this)
         if (path == null) {
@@ -2380,7 +2336,6 @@ class MainActivity : AppCompatActivity() {
         fileT.setTextColor(Th.UP)
         fileT.text = "الملف: " + path
         status.text = "اتصدّر " + Logs.all(this).size + " إشارة إلى " + path
-        note(fileT.text.toString())
     }
 
     private fun shareCsv() {
@@ -2400,7 +2355,6 @@ class MainActivity : AppCompatActivity() {
             fileT.setTextColor(Th.ACC)
             fileT.text = "المشاركة فشلت: " + (e.message ?: "خطأ")
         }
-        note(fileT.text.toString())
     }
 
     /** One tap: the snapshot of the last refresh goes to the Android share sheet, never straight to an app. */
@@ -2425,7 +2379,6 @@ class MainActivity : AppCompatActivity() {
         fileT.setTextColor(Th.TX)
         fileT.text = "اللقطة " + body.length + " حرف · اختار تيليجرام وابعت لبولي"
         status.text = "اتفتح شيت المشاركة - اختار التطبيق"
-        note(status.text.toString())
     }
 
     /** The self-test runs off the UI thread on the data already on screen, then copies
@@ -2483,23 +2436,6 @@ class MainActivity : AppCompatActivity() {
         } catch (e: Exception) {
             status.text = "نسخ التقرير فشل: " + (e.message ?: "خطأ")
         }
-        note(status.text.toString())
-    }
-
-    /** The risk inputs, in a Material bottom sheet: the same fields, the same numbers. */
-    private fun openRiskSheet(body: LinearLayout) {
-        val parent = body.parent
-        if (parent is ViewGroup) parent.removeView(body)
-        val sheet = BottomSheetDialog(this)
-        val host = LinearLayout(this)
-        host.orientation = LinearLayout.VERTICAL
-        host.setBackgroundColor(Th.SURFACE)
-        host.setPadding(Th.dp(this, Th.Sp.L), Th.dp(this, Th.Sp.M),
-            Th.dp(this, Th.Sp.L), Th.dp(this, Th.Sp.L))
-        host.addView(Th.sectionHeader(this, "حاسبة المخاطرة USC"))
-        host.addView(body)
-        sheet.setContentView(host)
-        sheet.show()
     }
 
     private fun calcRun() {

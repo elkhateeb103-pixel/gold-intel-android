@@ -8,12 +8,7 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
 import android.util.TypedValue
 import android.view.Gravity
-import android.content.res.ColorStateList
 import android.view.View
-import android.view.ViewGroup
-import android.widget.FrameLayout
-import com.google.android.material.button.MaterialButton
-import com.google.android.material.card.MaterialCardView
 import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.animation.DecelerateInterpolator
 import android.widget.Button
@@ -75,16 +70,14 @@ object Th {
         const val PILL = 999
     }
 
-    /** Type scale, in sp, widened to the Material 3 steps: title, headline, body, label,
-     *  caption. A number is always larger than the label that names it, and prices keep their
-     *  own tabular sizes below so a tick never shifts a digit. */
+    /** Type scale, in sp. A number is always larger than the label that names it. */
     object Ts {
         const val APPBAR = 17f
-        const val TITLE = 22f
-        const val HEADLINE = 16f
-        const val BODY = 13.5f
-        const val LABEL = 12f
-        const val CAPTION = 11f
+        const val TITLE = 20f
+        const val HEADLINE = 15f
+        const val BODY = 12.5f
+        const val LABEL = 11.5f
+        const val CAPTION = 10.5f
         const val NUM_XL = 33f
         const val NUM_L = 21f
         const val NUM_M = 16f
@@ -204,21 +197,17 @@ object Th {
 
     /* ------------------------------------------------------------------ building blocks */
 
-    /** A card: a real MaterialCardView - 16dp radius, its own elevation and a 1dp edge - around
-     *  the same vertical body every card was already built on, so no call site changes. */
-    fun card(c: Context): MCard {
-        val card = MCard(c)
-        card.setCardBackgroundColor(SURFACE)
-        card.setCardElevation(dp(c, 3).toFloat())
-        card.setStrokeColor(CARD_EDGE)
-        card.setStrokeWidth(dp(c, 1))
-        card.setRadius(dp(c, Rad.CARD).toFloat())
-        card.content.setPadding(dp(c, Sp.L), dp(c, Sp.L), dp(c, Sp.L), dp(c, Sp.L))
+    /** A card: the surface, the 16dp padding and the 12dp gap all come from the tokens. */
+    fun card(c: Context): LinearLayout {
+        val body = LinearLayout(c)
+        body.orientation = LinearLayout.VERTICAL
+        body.background = cardBg(c)
+        body.setPadding(dp(c, Sp.L), dp(c, Sp.L), dp(c, Sp.L), dp(c, Sp.L))
         val lp = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         lp.topMargin = dp(c, Sp.M)
-        card.layoutParams = lp
-        return card
+        body.layoutParams = lp
+        return body
     }
 
     /** A section header: a small accent bar and the title at the headline size. */
@@ -278,22 +267,18 @@ object Th {
         return v
     }
 
-    /** The primary and ghost buttons: MaterialButton, same height, same radius, real states. */
-    fun action(c: Context, label: String, accent: Boolean = false): MaterialButton {
-        val b = MaterialButton(c)
+    /** The primary and ghost buttons: same height, same radius, pressed state included. */
+    fun action(c: Context, label: String, accent: Boolean = false): Button {
+        val b = Button(c)
         b.text = label
         b.isAllCaps = false
         b.setTextSize(TypedValue.COMPLEX_UNIT_SP, Ts.NUM_S)
         b.setTextColor(if (accent) ON_ACCENT else TEXT_PRIMARY)
         b.setTypeface(if (accent) sansBold() else sans())
-        b.setCornerRadius(dp(c, Rad.CARD))
-        b.setInsetTop(0)
-        b.setInsetBottom(0)
-        b.backgroundTintList = ColorStateList.valueOf(if (accent) ACCENT else SURFACE_ELEV)
-        if (!accent) {
-            b.setStrokeWidth(dp(c, 1))
-            b.strokeColor = ColorStateList.valueOf(CARD_EDGE)
-        }
+        b.background = press(
+            if (accent) ACCENT else SURFACE_ELEV,
+            if (accent) 0xFFD2A006.toInt() else 0xFF232F3B.toInt(),
+            if (accent) 0 else CARD_EDGE, Rad.CARD, c)
         b.stateListAnimator = null
         b.isClickable = true
         val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(c, 46))
@@ -373,54 +358,5 @@ object Th {
             v.scaleY = f
         }
         a.start()
-    }
-}
-
-/**
- * The card the whole app draws with: a MaterialCardView (16dp radius, elevation, 1dp edge)
- * wrapped around the vertical body the cards were always built on, so every addView call
- * already written in the app lands in the same place it did before.
- */
-class MCard(c: Context) : MaterialCardView(c) {
-
-    /** The vertical body: exactly what Th.card(c) used to return. */
-    val content: LinearLayout = LinearLayout(c)
-
-    init {
-        content.orientation = LinearLayout.VERTICAL
-        content.layoutDirection = LinearLayout.LAYOUT_DIRECTION_RTL
-        setContentPadding(0, 0, 0, 0)
-        super.addView(content, FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
-    }
-
-    override fun addView(child: View) {
-        content.addView(child)
-    }
-
-    override fun addView(child: View, index: Int) {
-        content.addView(child)
-    }
-
-    override fun addView(child: View, params: ViewGroup.LayoutParams) {
-        content.addView(child, params)
-    }
-
-    override fun addView(child: View, index: Int, params: ViewGroup.LayoutParams) {
-        content.addView(child, params)
-    }
-
-    /** The glowing state of the best-candidate card: 2dp edge on the raised surface. */
-    fun glow(edge: Int) {
-        setCardBackgroundColor(Th.SURFACE_ELEV)
-        setStrokeColor(edge)
-        setStrokeWidth(Th.dp(context, 2))
-    }
-
-    /** Back to the plain surface with its 1dp edge. */
-    fun plain() {
-        setCardBackgroundColor(Th.SURFACE)
-        setStrokeColor(Th.CARD_EDGE)
-        setStrokeWidth(Th.dp(context, 1))
     }
 }
