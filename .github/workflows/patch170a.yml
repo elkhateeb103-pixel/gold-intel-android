@@ -1,0 +1,95 @@
+name: Apply 17.0 patch
+
+on:
+  push:
+    paths:
+      - '.github/patch170a.py'
+      - '.github/workflows/patch170a.yml'
+  workflow_dispatch:
+
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Apply patch
+        run: python3 .github/patch170a.py
+
+      - name: JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Locate Android SDK
+        run: |
+          SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_SDK_ROOT=$SDK" >> $GITHUB_ENV
+          echo "ANDROID_HOME=$SDK" >> $GITHUB_ENV
+          echo "sdk.dir=$SDK" > local.properties
+          ls "$SDK" || true
+
+      - name: Install platform 34
+        run: |
+          SM="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$SM" || SM=$(find "$ANDROID_SDK_ROOT" -name sdkmanager -type f | head -1)
+          echo "using $SM"
+          yes | "$SM" --licenses > /dev/null 2>&1 || true
+          "$SM" "platforms;android-34" "platform-tools" "build-tools;34.0.0" || true
+
+      - name: Gradle
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '8.7'
+
+      - name: Assemble
+        run: |
+          for i in 1 2 3; do
+            echo "gradle attempt $i"
+            if gradle assembleDebug --no-daemon --stacktrace; then
+              exit 0
+            fi
+            echo "attempt $i failed, retrying in 30s"
+            sleep 30
+          done
+          echo "assemble failed after 3 attempts"
+          exit 1
+
+      - name: Keep APK
+        run: cp app/build/outputs/apk/debug/app-debug.apk gold-intel.apk
+
+      - name: Commit the patched source
+        run: |
+          git config user.name "gold-intel-bot"
+          git config user.email "gold-intel-bot@users.noreply.github.com"
+          git add app RELEASE-17.0.md
+          if git diff --cached --quiet; then
+            echo "nothing to commit"
+          else
+            git commit -m "17.0: Material 3 under the app, cards and buttons still hand-built"
+            git pull --rebase origin main
+            git push origin HEAD:main
+          fi
+          git log -1 --format=%H
+
+      - name: Let the plain build workflow publish first
+        run: sleep 330
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gold-intel-apk
+          path: gold-intel.apk
+          if-no-files-found: error
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1
+          name: Gold Intel v1
+          body: Native XAUUSD analysis and risk app. Signals only, never places orders.
+          files: gold-intel.apk
