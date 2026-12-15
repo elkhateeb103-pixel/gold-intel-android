@@ -3,6 +3,7 @@ package ai.goldintel
 import android.Manifest
 import android.app.Activity
 import android.content.ClipData
+import android.content.Context
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -357,6 +358,10 @@ class ChartView(ctx: Activity) : View(ctx) {
     private var sTp1: Double? = null
     private var sTp2: Double? = null
     private var sTp3: Double? = null
+    private var sDir = ""
+    private var sScore = -1
+    private var ann: Anno.Marks? = null
+    private var annFor: List<C>? = null
 
     private val dens = resources.displayMetrics.density
     private val up = Paint().apply { color = Th.UP; isAntiAlias = true }
@@ -373,19 +378,68 @@ class ChartView(ctx: Activity) : View(ctx) {
         textSize = 9.5f * dens
         typeface = Typeface.MONOSPACE
     }
+    private val small = Paint().apply {
+        isAntiAlias = true
+        textSize = 8.5f * dens
+        typeface = Typeface.MONOSPACE
+    }
+    private val mark = Paint().apply {
+        isAntiAlias = true
+        style = Paint.Style.STROKE
+        strokeWidth = 1.2f * dens
+    }
+    private val sr = Paint().apply {
+        isAntiAlias = true
+        style = Paint.Style.STROKE
+        strokeWidth = 1.2f * dens
+        pathEffect = DashPathEffect(floatArrayOf(9f * dens, 7f * dens), 0f)
+    }
+    private val solid = Paint().apply {
+        isAntiAlias = true
+        style = Paint.Style.STROKE
+        strokeWidth = 1.3f * dens
+    }
+    private val bound = Paint().apply {
+        isAntiAlias = true
+        style = Paint.Style.STROKE
+        strokeWidth = 1.1f * dens
+        pathEffect = DashPathEffect(floatArrayOf(4f * dens, 4f * dens), 0f)
+    }
+    private val chip = Paint().apply { isAntiAlias = true }
+
+    /** 11.0: every annotation layer on or off, and the choice is kept across restarts. */
+    var showAnalysis: Boolean = readOn()
+        set(v) {
+            field = v
+            ann = null
+            annFor = null
+            context.getSharedPreferences(Br.PREF, Context.MODE_PRIVATE).edit()
+                .putBoolean(K_ANALYSIS, v).apply()
+            invalidate()
+        }
+
+    private fun readOn(): Boolean {
+        return context.getSharedPreferences(Br.PREF, Context.MODE_PRIVATE)
+            .getBoolean(K_ANALYSIS, true)
+    }
 
     fun setData(c: List<C>) {
         data = if (c.size > 120) c.subList(c.size - 120, c.size) else c
+        ann = null
+        annFor = null
         invalidate()
     }
 
-    /** Entry / stop / targets of the current best candidate. Nulls = draw nothing. */
-    fun setSignal(entry: Double?, stop: Double?, tp1: Double?, tp2: Double?, tp3: Double?) {
+    /** Entry / stop / targets of the current best candidate, with its direction and its score. */
+    fun setSignal(entry: Double?, stop: Double?, tp1: Double?, tp2: Double?, tp3: Double?,
+                  dir: String = "", score: Int = -1) {
         sEntry = entry
         sStop = stop
         sTp1 = tp1
         sTp2 = tp2
         sTp3 = tp3
+        sDir = dir
+        sScore = score
         invalidate()
     }
 
@@ -394,6 +448,7 @@ class ChartView(ctx: Activity) : View(ctx) {
         if (data.size < 2) return
         val w = width.toFloat()
         val hh = height.toFloat()
+        if (w <= 0f || hh <= 0f) return
         var i = 1
         while (i < 4) {
             canvas.drawLine(0f, hh * i / 4f, w, hh * i / 4f, grid)
@@ -414,6 +469,11 @@ class ChartView(ctx: Activity) : View(ctx) {
                 if (lv < lo) lo = lv
             }
         }
+        val a = layers()
+        if (a != null) {
+            if (!a.resist.isNaN() && a.resist > hi) hi = a.resist
+            if (!a.support.isNaN() && a.support < lo) lo = a.support
+        }
         val pad = (hi - lo) * 0.08
         hi = hi + pad
         lo = lo - pad
@@ -431,11 +491,176 @@ class ChartView(ctx: Activity) : View(ctx) {
             canvas.drawRect(cx - bw / 2f, top, cx + bw / 2f, if (bot - top < 1f) top + 1f else bot, p)
             x = x + 1
         }
+        if (a != null) {
+            drawBounds(canvas, w, hh, lo, span, slot, a)
+            drawLevels(canvas, w, hh, lo, span, a)
+            drawTrend(canvas, w, hh, lo, span, slot, a)
+            drawSwings(canvas, w, hh, lo, span, slot, a)
+            drawBos(canvas, w, hh, lo, span, slot, a)
+        }
         level(canvas, w, hh, lo, span, sEntry, Th.ACC, "E")
         level(canvas, w, hh, lo, span, sStop, Th.DN, "SL")
         level(canvas, w, hh, lo, span, sTp1, Th.UP, "TP1")
         level(canvas, w, hh, lo, span, sTp2, Th.UP, "TP2")
         level(canvas, w, hh, lo, span, sTp3, Th.UP, "TP3")
+        if (a != null) drawChip(canvas, w, hh, lo, span)
+    }
+
+    /** The annotations for the candles on screen, rebuilt only when the candles change. */
+    private fun layers(): Anno.Marks? {
+        if (!showAnalysis) return null
+        val cached = ann
+        if (cached != null && annFor === data) return cached
+        val built = Anno.build(data)
+        ann = built
+        annFor = data
+        return built
+    }
+
+    private fun drawLevels(canvas: Canvas, w: Float, hgt: Float, lo: Double, span: Double,
+                           a: Anno.Marks) {
+        if (!a.resist.isNaN()) srRow(canvas, w, hgt, yv(a.resist, lo, span, hgt), Th.DN,
+            "مقاومة " + fmt(a.resist))
+        if (!a.support.isNaN()) srRow(canvas, w, hgt, yv(a.support, lo, span, hgt), Th.UP,
+            "دعم " + fmt(a.support))
+    }
+
+    private fun srRow(canvas: Canvas, w: Float, hgt: Float, y: Float, color: Int, label: String) {
+        if (y < 0f || y > hgt) return
+        sr.color = color
+        canvas.drawLine(0f, y, w, y, sr)
+        small.color = color
+        val tw = small.measureText(label)
+        var tx = w - tw - 3f * dens
+        if (tx < 2f * dens) tx = 2f * dens
+        canvas.drawText(label, tx, ty(y - 3f * dens, hgt), small)
+    }
+
+    private fun drawTrend(canvas: Canvas, w: Float, hgt: Float, lo: Double, span: Double,
+                          slot: Float, a: Anno.Marks) {
+        solid.color = Th.ACC
+        seg(canvas, hgt, lo, span, slot, a.trendHighs, solid)
+        seg(canvas, hgt, lo, span, slot, a.trendLows, solid)
+    }
+
+    private fun drawBounds(canvas: Canvas, w: Float, hgt: Float, lo: Double, span: Double,
+                           slot: Float, a: Anno.Marks) {
+        bound.color = Th.MU
+        var drawn = 0
+        for (sh in a.shapes) {
+            if (drawn >= 6) break
+            var near = false
+            for (s in sh.segs) {
+                val y1 = yv(s.p1, lo, span, hgt)
+                val y2 = yv(s.p2, lo, span, hgt)
+                if ((y1 > -40f && y1 < hgt + 40f) || (y2 > -40f && y2 < hgt + 40f)) near = true
+                seg(canvas, hgt, lo, span, slot, s, bound)
+            }
+            if (!near) continue
+            small.color = Th.TX
+            val tw = small.measureText(sh.name)
+            var tx = px(sh.labelX, slot)
+            if (tx + tw > w - 3f * dens) tx = w - tw - 3f * dens
+            if (tx < 2f * dens) tx = 2f * dens
+            canvas.drawText(sh.name, tx, ty(yv(sh.labelPrice, lo, span, hgt) + 10f * dens, hgt), small)
+            drawn = drawn + 1
+        }
+    }
+
+    private fun drawSwings(canvas: Canvas, w: Float, hgt: Float, lo: Double, span: Double,
+                           slot: Float, a: Anno.Marks) {
+        for (s in a.highs) {
+            val x = px(s.i, slot)
+            val y = yv(s.price, lo, span, hgt)
+            if (y < -20f || y > hgt + 20f) continue
+            mark.color = Th.DN
+            tri(canvas, x, y - 2f * dens, true)
+            label(canvas, w, hgt, fmt(s.price), x, y - 6f * dens, Th.DN)
+        }
+        for (s in a.lows) {
+            val x = px(s.i, slot)
+            val y = yv(s.price, lo, span, hgt)
+            if (y < -20f || y > hgt + 20f) continue
+            mark.color = Th.UP
+            tri(canvas, x, y + 2f * dens, false)
+            label(canvas, w, hgt, fmt(s.price), x, y + 6f * dens + small.textSize, Th.UP)
+        }
+    }
+
+    private fun drawBos(canvas: Canvas, w: Float, hgt: Float, lo: Double, span: Double,
+                        slot: Float, a: Anno.Marks) {
+        val b = a.bos ?: return
+        val y = yv(b.price, lo, span, hgt)
+        if (y < -20f || y > hgt + 20f) return
+        solid.color = Th.ACC
+        canvas.drawLine(px(max(0, b.i - 3), slot), y, px(b.i, slot), y, solid)
+        label(canvas, w, hgt, "BOS " + fmt(b.price), px(b.i, slot), y - 4f * dens, Th.ACC)
+    }
+
+    /** The chosen direction and score, written in a filled chip on the entry line. */
+    private fun drawChip(canvas: Canvas, w: Float, hgt: Float, lo: Double, span: Double) {
+        val e = sEntry ?: return
+        if (e.isNaN()) return
+        val y = yv(e, lo, span, hgt)
+        if (y < 0f || y > hgt) return
+        val who = if (sDir == "buy") "شراء" else if (sDir == "sell") "بيع" else "دخول"
+        val t = if (sScore >= 0) who + " " + sScore else who
+        chip.textSize = 9f * dens
+        chip.typeface = Typeface.MONOSPACE
+        val tw = chip.measureText(t)
+        val padX = 5f * dens
+        val bh = 13f * dens
+        val right = w - 3f * dens
+        val left = right - tw - padX * 2f
+        var top = y + 3f * dens
+        if (top + bh > hgt - 1f * dens) top = y - bh - 3f * dens
+        if (top < 1f * dens) top = 1f * dens
+        chip.color = if (sDir == "sell") Th.DN else Th.UP
+        canvas.drawRoundRect(left, top, right, top + bh, 3f * dens, 3f * dens, chip)
+        chip.color = 0xFF0B1016.toInt()
+        canvas.drawText(t, left + padX, top + bh - 4f * dens, chip)
+    }
+
+    private fun tri(canvas: Canvas, x: Float, apex: Float, high: Boolean) {
+        val r = 3.2f * dens
+        val d = 5f * dens
+        if (high) {
+            canvas.drawLine(x, apex, x - r, apex - d, mark)
+            canvas.drawLine(x, apex, x + r, apex - d, mark)
+            canvas.drawLine(x - r, apex - d, x + r, apex - d, mark)
+        } else {
+            canvas.drawLine(x, apex, x - r, apex + d, mark)
+            canvas.drawLine(x, apex, x + r, apex + d, mark)
+            canvas.drawLine(x - r, apex + d, x + r, apex + d, mark)
+        }
+    }
+
+    private fun label(canvas: Canvas, w: Float, hgt: Float, t: String, x: Float, y: Float,
+                      color: Int) {
+        small.color = color
+        val tw = small.measureText(t)
+        var tx = x - tw / 2f
+        if (tx < 2f * dens) tx = 2f * dens
+        if (tx + tw > w - 3f * dens) tx = w - tw - 3f * dens
+        canvas.drawText(t, tx, ty(y, hgt), small)
+    }
+
+    private fun seg(canvas: Canvas, hgt: Float, lo: Double, span: Double, slot: Float,
+                    s: Anno.Seg?, p: Paint) {
+        if (s == null) return
+        canvas.drawLine(px(s.x1, slot), yv(s.p1, lo, span, hgt),
+            px(s.x2, slot), yv(s.p2, lo, span, hgt), p)
+    }
+
+    private fun px(i: Int, slot: Float): Float = slot * i + slot / 2f
+
+    /** Keeps a label inside the box and off the very top and bottom edges. */
+    private fun ty(y: Float, hgt: Float): Float {
+        val topEdge = small.textSize + 1f * dens
+        val botEdge = hgt - 2f * dens
+        if (y < topEdge) return topEdge
+        if (y > botEdge) return botEdge
+        return y
     }
 
     private fun level(canvas: Canvas, w: Float, hgt: Float, lo: Double, span: Double,
@@ -451,6 +676,10 @@ class ChartView(ctx: Activity) : View(ctx) {
 
     private fun yv(price: Double, lo: Double, span: Double, hgt: Float): Float {
         return (hgt * (1.0 - (price - lo) / span)).toFloat()
+    }
+
+    companion object {
+        const val K_ANALYSIS = "chart_analysis_on"
     }
 }
 
@@ -565,6 +794,7 @@ class MainActivity : Activity() {
     private lateinit var pctE: EditText
     private lateinit var stopE: EditText
     private lateinit var chart: ChartView
+    private lateinit var chartToggle: Button
     private lateinit var btn: Button
     private lateinit var bgBtn: Button
     private lateinit var testBtn: Button
@@ -792,6 +1022,13 @@ class MainActivity : Activity() {
         val clp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Th.dp(this, 168))
         clp.topMargin = Th.dp(this, 10)
         pc.addView(chart, clp)
+        chartToggle = Th.action(this, "إظهار التحليل على الشارت")
+        chartToggle.setOnClickListener {
+            chart.showAnalysis = !chart.showAnalysis
+            paintChartToggle()
+        }
+        pc.addView(chartToggle)
+        paintChartToggle()
 
         topCard = head("أفضل توصية")
         topT = Th.text(this, "…", 21f, Th.ACC, true)
@@ -982,6 +1219,11 @@ class MainActivity : Activity() {
 
         select(0)
         return outer
+    }
+
+    /** The toggle reads its own state: accent while the layers are on, muted while they are off. */
+    private fun paintChartToggle() {
+        chartToggle.setTextColor(if (chart.showAnalysis) Th.ACC else Th.MU)
     }
 
     private fun refresh() {
@@ -1211,7 +1453,7 @@ class MainActivity : Activity() {
             topSub.text = sub
             stopE.setText(fmt(abs(c.entry - c.stop)))
             calcRun()
-            chart.setSignal(c.entry, c.stop, c.tp1, c.tp2, c.tp3)
+            chart.setSignal(c.entry, c.stop, c.tp1, c.tp2, c.tp3, c.dir, c.score)
         }
 
         val sb = StringBuilder()
