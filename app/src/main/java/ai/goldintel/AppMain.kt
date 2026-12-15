@@ -387,7 +387,23 @@ class ChartView(ctx: Activity) : View(ctx) {
     private var ann: Anno.Marks? = null
     private var annFor: List<C>? = null
 
+    /** 15.3: the timeframe on screen, the tool in hand, and the oscillator pane. */
+    private var tf = "5m"
+    private var tool = Tools.HLINE
+    private var osc = "RSI"
+    private var draws: MutableList<Draw> = ArrayList()
+    private var preview: Draw? = null
+    private var holding = false
+    private var downX = 0f
+    private var downY = 0f
+
+    /** The price pane keeps this share of the height; volume and the oscillator take the rest. */
+    private val priceFrac = 0.56f
+    private val volFrac = 0.20f
+
     private val dens = resources.displayMetrics.density
+    private val ui = Handler(Looper.getMainLooper())
+
     private val up = Paint().apply { color = Th.UP; isAntiAlias = true }
     private val dn = Paint().apply { color = Th.DN; isAntiAlias = true }
     private val grid = Paint().apply { color = 0xFF1A222B.toInt(); strokeWidth = 1f }
@@ -430,11 +446,42 @@ class ChartView(ctx: Activity) : View(ctx) {
         pathEffect = DashPathEffect(floatArrayOf(4f * dens, 4f * dens), 0f)
     }
     private val chip = Paint().apply { isAntiAlias = true }
-
-    /** 15.0: the shaded fill of an entry or target zone. */
     private val bandFill = Paint().apply {
         isAntiAlias = true
         style = Paint.Style.FILL
+    }
+    private val barFill = Paint().apply {
+        isAntiAlias = true
+        style = Paint.Style.FILL
+    }
+    private val ema20Paint = Paint().apply {
+        isAntiAlias = true
+        style = Paint.Style.STROKE
+        strokeWidth = 1.1f * dens
+        color = 0xFF4FA3FF.toInt()
+    }
+    private val ema50Paint = Paint().apply {
+        isAntiAlias = true
+        style = Paint.Style.STROKE
+        strokeWidth = 1.1f * dens
+        color = 0xFFB07CFF.toInt()
+    }
+    private val bbPaint = Paint().apply {
+        isAntiAlias = true
+        style = Paint.Style.STROKE
+        strokeWidth = 1f * dens
+        color = 0xFF5A6673.toInt()
+    }
+    private val oscPaint = Paint().apply {
+        isAntiAlias = true
+        style = Paint.Style.STROKE
+        strokeWidth = 1.2f * dens
+        color = Th.ACC
+    }
+    private val toolPaint = Paint().apply {
+        isAntiAlias = true
+        style = Paint.Style.STROKE
+        strokeWidth = 1.4f * dens
     }
 
     private var sEntryLo = Double.NaN
@@ -445,6 +492,10 @@ class ChartView(ctx: Activity) : View(ctx) {
     private var sTp2Hi = Double.NaN
     private var sTp3Lo = Double.NaN
     private var sTp3Hi = Double.NaN
+
+    init {
+        draws = Tools.load(context, tf)
+    }
 
     /** 11.0: every annotation layer on or off, and the choice is kept across restarts. */
     var showAnalysis: Boolean = readOn()
@@ -496,17 +547,118 @@ class ChartView(ctx: Activity) : View(ctx) {
         invalidate()
     }
 
-    override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
-        if (data.size < 2) return
-        val w = width.toFloat()
-        val hh = height.toFloat()
-        if (w <= 0f || hh <= 0f) return
-        var i = 1
-        while (i < 4) {
-            canvas.drawLine(0f, hh * i / 4f, w, hh * i / 4f, grid)
-            i = i + 1
+    /** 15.3: the timeframe whose drawings are shown, and which the new ones are saved under. */
+    fun setTf(v: String) {
+        if (v == tf) return
+        tf = v
+        draws = Tools.load(context, tf)
+        preview = null
+        invalidate()
+    }
+
+    fun setTool(kind: String) {
+        tool = kind
+    }
+
+    fun setOsc(name: String) {
+        osc = name
+        invalidate()
+    }
+
+    fun toolOn(): String = tool
+
+    fun oscOn(): String = osc
+
+    fun clearDrawings() {
+        Tools.clear(context, tf)
+        draws = Tools.load(context, tf)
+        preview = null
+        invalidate()
+    }
+
+    private val holdRun = Runnable {
+        if (data.size >= 2) {
+            val p = pointOf(downX, downY)
+            if (!p.second.isNaN()) {
+                holding = true
+                preview = Draw(tool, p.first, p.second, p.first, p.second)
+                invalidate()
+            }
         }
+    }
+
+    override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
+        when (e.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> {
+                downX = e.x
+                downY = e.y
+                holding = false
+                preview = null
+                ui.removeCallbacks(holdRun)
+                ui.postDelayed(holdRun, 420)
+                return true
+            }
+            android.view.MotionEvent.ACTION_MOVE -> {
+                if (holding) {
+                    val p = pointOf(e.x, e.y)
+                    val st = preview
+                    if (st != null && !p.second.isNaN()) {
+                        preview = Draw(st.kind, st.x1, st.p1, p.first, p.second)
+                        invalidate()
+                    }
+                } else if (Math.abs(e.x - downX) > 16f * dens ||
+                    Math.abs(e.y - downY) > 16f * dens) {
+                    ui.removeCallbacks(holdRun)
+                }
+                return true
+            }
+            android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                ui.removeCallbacks(holdRun)
+                val st = preview
+                if (holding && st != null) {
+                    val end = if (e.actionMasked == android.view.MotionEvent.ACTION_UP)
+                        pointOf(e.x, e.y) else Pair(st.x2, st.p2)
+                    val done = if (st.kind == Tools.HLINE) {
+                        Draw(st.kind, st.x1, st.p1, st.x1, st.p1)
+                    } else if (end.second.isNaN() || end.first == st.x1 && end.second == st.p1) {
+                        null
+                    } else {
+                        Draw(st.kind, st.x1, st.p1, end.first, end.second)
+                    }
+                    if (done != null) {
+                        Tools.add(context, tf, done)
+                        draws = Tools.load(context, tf)
+                    }
+                }
+                holding = false
+                preview = null
+                invalidate()
+                return true
+            }
+        }
+        return true
+    }
+
+    /** The candle index and the price under a finger, on the same mapping the drawing uses. */
+    private fun pointOf(x: Float, y: Float): Pair<Int, Double> {
+        val w = width.toFloat()
+        val hgt = height.toFloat()
+        if (w <= 0f || hgt <= 0f || data.size < 2) return Pair(0, Double.NaN)
+        val priceH = hgt * priceFrac
+        val b = box()
+        val slot = w / data.size
+        var idx = (x / slot).toInt()
+        if (idx < 0) idx = 0
+        if (idx > data.size - 1) idx = data.size - 1
+        var yy = y
+        if (yy < 0f) yy = 0f
+        if (yy > priceH) yy = priceH
+        return Pair(idx, priceFor(yy, b.lo, b.span, priceH))
+    }
+
+    private class Box(val lo: Double, val span: Double)
+
+    private fun box(): Box {
         var hi = data[0].h
         var lo = data[0].l
         var k = 1
@@ -515,7 +667,7 @@ class ChartView(ctx: Activity) : View(ctx) {
             if (data[k].l < lo) lo = data[k].l
             k = k + 1
         }
-        val levels = listOf(sEntry, sStop, sTp1, sTp2, sTp3)
+        val levels = listOf<Double?>(sEntry, sStop, sTp1, sTp2, sTp3)
         for (lv in levels) {
             if (lv != null && !lv.isNaN()) {
                 if (lv > hi) hi = lv
@@ -530,34 +682,69 @@ class ChartView(ctx: Activity) : View(ctx) {
         val pad = (hi - lo) * 0.08
         hi = hi + pad
         lo = lo - pad
-        val span = if (hi - lo <= 0.0) 1.0 else hi - lo
+        return Box(lo, if (hi - lo <= 0.0) 1.0 else hi - lo)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val w = width.toFloat()
+        val hgt = height.toFloat()
+        if (w <= 0f || hgt <= 0f) return
+        val priceH = hgt * priceFrac
+        val volH = hgt * volFrac
+        val oscTop = priceH + volH
+        val oscH = hgt - oscTop
+        canvas.drawLine(0f, priceH, w, priceH, grid)
+        canvas.drawLine(0f, oscTop, w, oscTop, grid)
+        if (data.size < 2) {
+            small.color = Th.MU
+            canvas.drawText("بيانات غير كافية لهذا الفريم", 6f * dens, hgt / 2f, small)
+            return
+        }
+        var g = 1
+        while (g < 4) {
+            canvas.drawLine(0f, priceH * g / 4f, w, priceH * g / 4f, grid)
+            g = g + 1
+        }
+        val b = box()
+        val lo = b.lo
+        val span = b.span
         val slot = w / data.size
         val bw = slot * 0.62f
+        val a = layers()
+
+        overlay(canvas, w, priceH, lo, span, slot)
+
         var x = 0
         while (x < data.size) {
             val c = data[x]
             val cx = slot * x + slot / 2f
             val p = if (c.c >= c.o) up else dn
-            canvas.drawLine(cx, yv(c.h, lo, span, hh), cx, yv(c.l, lo, span, hh), p)
-            val top = yv(max(c.o, c.c), lo, span, hh)
-            val bot = yv(min(c.o, c.c), lo, span, hh)
+            canvas.drawLine(cx, yv(c.h, lo, span, priceH), cx, yv(c.l, lo, span, priceH), p)
+            val top = yv(max(c.o, c.c), lo, span, priceH)
+            val bot = yv(min(c.o, c.c), lo, span, priceH)
             canvas.drawRect(cx - bw / 2f, top, cx + bw / 2f, if (bot - top < 1f) top + 1f else bot, p)
             x = x + 1
         }
         if (a != null) {
-            drawBounds(canvas, w, hh, lo, span, slot, a)
-            drawLevels(canvas, w, hh, lo, span, a)
-            drawTrend(canvas, w, hh, lo, span, slot, a)
-            drawSwings(canvas, w, hh, lo, span, slot, a)
-            drawBos(canvas, w, hh, lo, span, slot, a)
+            drawBounds(canvas, w, priceH, lo, span, slot, a)
+            drawLevels(canvas, w, priceH, lo, span, a)
+            drawTrend(canvas, w, priceH, lo, span, slot, a)
+            drawSwings(canvas, w, priceH, lo, span, slot, a)
+            drawBos(canvas, w, priceH, lo, span, slot, a)
         }
-        // 15.0: the entry and every target are bands; the stop stays one decisive line.
-        zone(canvas, w, hh, lo, span, sEntryLo, sEntryHi, sEntry, Th.ACC, "دخول")
-        level(canvas, w, hh, lo, span, sStop, Th.DN, "SL")
-        zone(canvas, w, hh, lo, span, sTp1Lo, sTp1Hi, sTp1, Th.UP, "هدف 1")
-        zone(canvas, w, hh, lo, span, sTp2Lo, sTp2Hi, sTp2, Th.UP, "هدف 2")
-        zone(canvas, w, hh, lo, span, sTp3Lo, sTp3Hi, sTp3, Th.UP, "هدف 3")
-        if (a != null) drawChip(canvas, w, hh, lo, span)
+        // 15.3: the entry and every target are bands; the stop stays one decisive line.
+        zone(canvas, w, priceH, lo, span, sEntryLo, sEntryHi, sEntry, Th.ACC, "دخول")
+        level(canvas, w, priceH, lo, span, sStop, Th.DN, "SL")
+        zone(canvas, w, priceH, lo, span, sTp1Lo, sTp1Hi, sTp1, Th.UP, "هدف 1")
+        zone(canvas, w, priceH, lo, span, sTp2Lo, sTp2Hi, sTp2, Th.UP, "هدف 2")
+        zone(canvas, w, priceH, lo, span, sTp3Lo, sTp3Hi, sTp3, Th.UP, "هدف 3")
+        if (a != null) drawChip(canvas, w, priceH, lo, span)
+        drawTools(canvas, w, priceH, lo, span, slot)
+        volume(canvas, w, priceH, volH)
+        oscillator(canvas, w, oscTop, oscH)
+        small.color = Th.MU
+        canvas.drawText(tf + " · " + Tools.label(tool), 4f * dens, 10f * dens, small)
     }
 
     /** The annotations for the candles on screen, rebuilt only when the candles change. */
@@ -570,6 +757,281 @@ class ChartView(ctx: Activity) : View(ctx) {
         annFor = data
         return built
     }
+
+    // ------------------------- overlays -------------------------
+
+    /** EMA20, EMA50 and Bollinger(20,2) on the price, on the chart's own mapping. */
+    private fun overlay(canvas: Canvas, w: Float, priceH: Float, lo: Double, span: Double,
+                        slot: Float) {
+        val n = data.size
+        if (n < 20) return
+        val c = DoubleArray(n) { data[it].c }
+        poly(canvas, Ind.ema(c, 20), n, slot, lo, span, priceH, ema20Paint)
+        poly(canvas, Ind.ema(c, 50), n, slot, lo, span, priceH, ema50Paint)
+        val mid = DoubleArray(n) { Double.NaN }
+        val upper = DoubleArray(n) { Double.NaN }
+        val lower = DoubleArray(n) { Double.NaN }
+        var i = 19
+        while (i < n) {
+            var s = 0.0
+            var j = i - 19
+            while (j <= i) {
+                s = s + c[j]
+                j = j + 1
+            }
+            val m = s / 20.0
+            var sq = 0.0
+            j = i - 19
+            while (j <= i) {
+                sq = sq + (c[j] - m) * (c[j] - m)
+                j = j + 1
+            }
+            val sd = Math.sqrt(sq / 20.0)
+            mid[i] = m
+            upper[i] = m + 2 * sd
+            lower[i] = m - 2 * sd
+            i = i + 1
+        }
+        poly(canvas, upper, n, slot, lo, span, priceH, bbPaint)
+        poly(canvas, mid, n, slot, lo, span, priceH, bbPaint)
+        poly(canvas, lower, n, slot, lo, span, priceH, bbPaint)
+    }
+
+    private fun poly(canvas: Canvas, s: DoubleArray, n: Int, slot: Float, lo: Double,
+                     span: Double, priceH: Float, p: Paint) {
+        var px0 = -1f
+        var py0 = 0f
+        var prev = -1
+        var i = 0
+        while (i < n && i < s.size) {
+            val v = s[i]
+            if (!v.isNaN() && !v.isInfinite()) {
+                // A gap in the series breaks the line instead of drawing across it.
+                if (prev < 0 || i != prev + 1) px0 = -1f
+                val x = slot * i + slot / 2f
+                val y = yFor(v, lo, span, priceH)
+                if (px0 >= 0f) canvas.drawLine(px0, py0, x, y, p)
+                px0 = x
+                py0 = y
+                prev = i
+            }
+            i = i + 1
+        }
+    }
+
+    // ------------------------- volume and oscillator panes -------------------------
+
+    private fun volume(canvas: Canvas, w: Float, top: Float, h: Float) {
+        if (data.isEmpty() || h <= 0f) return
+        var mx = 0.0
+        for (k in data) if (k.v > mx) mx = k.v
+        small.color = Th.MU
+        canvas.drawText("الفوليوم", 4f * dens, top + 10f * dens, small)
+        if (mx <= 0.0) {
+            canvas.drawText("الفوليوم غير متاح لهذا الفريم", 4f * dens, top + h / 2f, small)
+            return
+        }
+        canvas.drawText(fmtVol(mx), 4f * dens, top + 20f * dens, small)
+        val slot = w / data.size
+        val bw = slot * 0.62f
+        var i = 0
+        while (i < data.size) {
+            val k = data[i]
+            val cx = slot * i + slot / 2f
+            val bh = (k.v / mx * (h - 22f * dens)).toFloat()
+            barFill.color = if (k.c >= k.o) Th.UP else Th.DN
+            barFill.alpha = 130
+            canvas.drawRect(cx - bw / 2f, top + h - bh, cx + bw / 2f, top + h - 1f * dens, barFill)
+            i = i + 1
+        }
+        barFill.alpha = 255
+    }
+
+    private fun fmtVol(v: Double): String {
+        if (v >= 1000000.0) return String.format(java.util.Locale.US, "%.1fM", v / 1000000.0)
+        if (v >= 1000.0) return String.format(java.util.Locale.US, "%.0fK", v / 1000.0)
+        return String.format(java.util.Locale.US, "%.0f", v)
+    }
+
+    private fun oscillator(canvas: Canvas, w: Float, top: Float, h: Float) {
+        if (h <= 6f || data.size < 20) return
+        val n = data.size
+        val c = DoubleArray(n) { data[it].c }
+        val hh = DoubleArray(n) { data[it].h }
+        val ll = DoubleArray(n) { data[it].l }
+        val slot = w / n
+        small.color = Th.MU
+        val name = if (osc == "MACD") "MACD 12,26,9" else if (osc == "Stoch") "Stoch 14" else "RSI 14"
+        canvas.drawText(name, 4f * dens, top + 9f * dens, small)
+        if (osc == "MACD") {
+            val hist = macdHist(c)
+            var mx = 1e-9
+            var i = 0
+            while (i < hist.size) {
+                val av = Math.abs(hist[i])
+                if (!av.isNaN() && av > mx) mx = av
+                i = i + 1
+            }
+            val zero = top + h / 2f
+            canvas.drawLine(0f, zero, w, zero, grid)
+            drawSeries(canvas, hist, n, slot, top, h) { v ->
+                top + h / 2f - (v / mx * (h / 2f - 3f * dens)).toFloat()
+            }
+            return
+        }
+        if (osc == "Stoch") {
+            guide(canvas, w, top, h, 80.0)
+            guide(canvas, w, top, h, 20.0)
+            drawSeries(canvas, stochSeries(c, hh, ll, 14), n, slot, top, h) { v ->
+                top + (h - h * (v / 100.0)).toFloat()
+            }
+            return
+        }
+        guide(canvas, w, top, h, 70.0)
+        guide(canvas, w, top, h, 30.0)
+        drawSeries(canvas, Ind.rsi(c, 14), n, slot, top, h) { v ->
+            top + (h - h * (v / 100.0)).toFloat()
+        }
+    }
+
+    private fun guide(canvas: Canvas, w: Float, top: Float, h: Float, level: Double) {
+        val y = top + (h - h * (level / 100.0)).toFloat()
+        canvas.drawLine(0f, y, w, y, grid)
+        small.color = Th.MU
+        canvas.drawText(level.toInt().toString(), w - 20f * dens, y - 2f * dens, small)
+    }
+
+    private fun drawSeries(canvas: Canvas, s: DoubleArray, n: Int, slot: Float, top: Float,
+                           h: Float, at: (Double) -> Float) {
+        var px0 = -1f
+        var py0 = 0f
+        var i = 0
+        while (i < n && i < s.size) {
+            val v = s[i]
+            if (!v.isNaN() && !v.isInfinite()) {
+                val x = slot * i + slot / 2f
+                val y = at(v)
+                if (px0 >= 0f) canvas.drawLine(px0, py0, x, y, oscPaint)
+                px0 = x
+                py0 = y
+            } else {
+                px0 = -1f
+            }
+            i = i + 1
+        }
+    }
+
+    private fun stochSeries(c: DoubleArray, h: DoubleArray, l: DoubleArray, p: Int): DoubleArray {
+        val out = DoubleArray(c.size) { Double.NaN }
+        if (c.size < p) return out
+        var i = p - 1
+        while (i < c.size) {
+            var hh = h[i]
+            var ll = l[i]
+            var j = i - p + 1
+            while (j <= i) {
+                if (h[j] > hh) hh = h[j]
+                if (l[j] < ll) ll = l[j]
+                j = j + 1
+            }
+            val rng = hh - ll
+            out[i] = if (rng == 0.0) 50.0 else (c[i] - ll) / rng * 100.0
+            i = i + 1
+        }
+        return out
+    }
+
+    private fun macdHist(c: DoubleArray): DoubleArray {
+        val out = DoubleArray(c.size) { Double.NaN }
+        if (c.size < 40) return out
+        val f = Ind.ema(c, 12)
+        val s = Ind.ema(c, 26)
+        val d = DoubleArray(c.size) { Double.NaN }
+        var start = -1
+        var i = 0
+        while (i < c.size) {
+            if (!f[i].isNaN() && !s[i].isNaN()) {
+                d[i] = f[i] - s[i]
+                if (start < 0) start = i
+            }
+            i = i + 1
+        }
+        if (start < 0 || c.size - start < 12) return out
+        var sig = d[start]
+        val k = 2.0 / 10.0
+        i = start
+        while (i < c.size) {
+            sig = d[i] * k + sig * (1 - k)
+            out[i] = d[i] - sig
+            i = i + 1
+        }
+        return out
+    }
+
+    // ------------------------- drawings -------------------------
+
+    private fun drawTools(canvas: Canvas, w: Float, priceH: Float, lo: Double, span: Double,
+                          slot: Float) {
+        for (d in draws) paintDraw(canvas, w, priceH, lo, span, slot, d)
+        val pv = preview
+        if (pv != null) paintDraw(canvas, w, priceH, lo, span, slot, pv)
+    }
+
+    private fun paintDraw(canvas: Canvas, w: Float, priceH: Float, lo: Double, span: Double,
+                          slot: Float, d: Draw) {
+        if (d.p1.isNaN()) return
+        val x1 = slot * d.x1 + slot / 2f
+        val x2 = slot * d.x2 + slot / 2f
+        val y1 = yv(d.p1, lo, span, priceH)
+        val p2 = if (d.p2.isNaN()) d.p1 else d.p2
+        val y2 = yv(p2, lo, span, priceH)
+        toolPaint.color = Th.ACC
+        when (d.kind) {
+            Tools.HLINE -> {
+                canvas.drawLine(0f, y1, w, y1, toolPaint)
+                tag.color = Th.ACC
+                canvas.drawText(fmt(d.p1), 4f * dens, ty(y1 - 3f * dens, priceH), tag)
+            }
+            Tools.TREND -> {
+                canvas.drawLine(x1, y1, x2, y2, toolPaint)
+                tag.color = Th.ACC
+                canvas.drawText(fmt(p2), x2 + 3f * dens, ty(y2 - 3f * dens, priceH), tag)
+            }
+            Tools.RECT -> {
+                val left = min(x1, x2)
+                val right = max(x1, x2)
+                val top = min(y1, y2)
+                val bottom = max(y1, y2)
+                bandFill.color = (Th.ACC and 0x00FFFFFF) or 0x22000000
+                canvas.drawRect(left, top, right, bottom, bandFill)
+                toolPaint.style = Paint.Style.STROKE
+                canvas.drawRect(left, top, right, bottom, toolPaint)
+                tag.color = Th.ACC
+                canvas.drawText(fmt(d.p1) + " – " + fmt(p2), left + 2f * dens,
+                    ty(top - 3f * dens, priceH), tag)
+            }
+            else -> {
+                // Fibonacci between the two prices, drawn across the span of the drag.
+                val hi = max(d.p1, p2)
+                val loP = min(d.p1, p2)
+                val r = hi - loP
+                val levels = doubleArrayOf(0.0, 0.236, 0.382, 0.5, 0.618, 0.786, 1.0)
+                var i = 0
+                while (i < levels.size) {
+                    val price = hi - levels[i] * r
+                    val y = yv(price, lo, span, priceH)
+                    canvas.drawLine(min(x1, x2), y, max(x1, x2), y, toolPaint)
+                    tag.color = Th.ACC
+                    val pct = Math.round(levels[i] * 100).toInt()
+                    canvas.drawText(pct.toString() + "% " + fmt(price), min(x1, x2) + 2f * dens,
+                        ty(y - 2f * dens, priceH), tag)
+                    i = i + 1
+                }
+            }
+        }
+    }
+
+    // ------------------------- the analysed layers (11.0) -------------------------
 
     private fun drawLevels(canvas: Canvas, w: Float, hgt: Float, lo: Double, span: Double,
                            a: Anno.Marks) {
@@ -1110,7 +1572,7 @@ class MainActivity : Activity() {
         staleT.setPadding(0, Th.dp(this, 4), 0, 0)
         pc.addView(staleT)
         chart = ChartView(this)
-        val clp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Th.dp(this, 168))
+        val clp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Th.dp(this, 240))
         clp.topMargin = Th.dp(this, 10)
         pc.addView(chart, clp)
         chartToggle = Th.action(this, "إظهار التحليل على الشارت")
@@ -1120,6 +1582,69 @@ class MainActivity : Activity() {
         }
         pc.addView(chartToggle)
         paintChartToggle()
+
+        // 15.3: the drawing tools and the oscillator choice, one chip each.
+        val toolRow = FlowRow(this)
+        val toolKeys = arrayListOf(Tools.HLINE, Tools.TREND, Tools.RECT, Tools.FIB)
+        val toolChips = ArrayList<TextView>()
+        fun paintToolChips() {
+            for (t in toolChips) {
+                val on = t.tag == chart.toolOn()
+                t.setTextColor(if (on) 0xFF12161B.toInt() else Th.TX)
+                t.background = Th.round(if (on) Th.ACC else 0xFF1A2129.toInt(),
+                    Th.CARD_EDGE, 12, this)
+            }
+        }
+        for (k in toolKeys) {
+            val t = Th.text(this, Tools.label(k), 11f, Th.TX)
+            t.setPadding(Th.dp(this, 10), Th.dp(this, 6), Th.dp(this, 10), Th.dp(this, 6))
+            t.tag = k
+            t.isClickable = true
+            t.setOnClickListener {
+                chart.setTool(k)
+                paintToolChips()
+            }
+            toolChips.add(t)
+            toolRow.addView(t)
+        }
+        val clearT = Th.text(this, "مسح الرسومات", 11f, Th.TX)
+        clearT.setPadding(Th.dp(this, 10), Th.dp(this, 6), Th.dp(this, 10), Th.dp(this, 6))
+        clearT.background = Th.round(0xFF1A2129.toInt(), Th.CARD_EDGE, 12, this)
+        clearT.isClickable = true
+        clearT.setOnClickListener { chart.clearDrawings() }
+        toolRow.addView(clearT)
+        paintToolChips()
+        pc.addView(toolRow)
+
+        val oscRow = FlowRow(this)
+        val oscNames = arrayListOf("RSI", "MACD", "Stoch")
+        val oscChips = ArrayList<TextView>()
+        fun paintOscChips() {
+            for (t in oscChips) {
+                val on = t.tag == chart.oscOn()
+                t.setTextColor(if (on) 0xFF12161B.toInt() else Th.TX)
+                t.background = Th.round(if (on) Th.ACC else 0xFF1A2129.toInt(),
+                    Th.CARD_EDGE, 12, this)
+            }
+        }
+        for (nm in oscNames) {
+            val t = Th.text(this, nm, 11f, Th.TX)
+            t.setPadding(Th.dp(this, 10), Th.dp(this, 6), Th.dp(this, 10), Th.dp(this, 6))
+            t.tag = nm
+            t.isClickable = true
+            t.setOnClickListener {
+                chart.setOsc(nm)
+                paintOscChips()
+            }
+            oscChips.add(t)
+            oscRow.addView(t)
+        }
+        paintOscChips()
+        pc.addView(oscRow)
+        val hint = Th.text(this, "اضغط مطول على الشارت وبعدين اسحب عشان ترسم · " +
+            "كل رسمة بتتحفظ على الفريم بتاعها", 10f, Th.MU)
+        hint.setPadding(0, Th.dp(this, 6), 0, 0)
+        pc.addView(hint)
 
         topCard = head("أفضل توصية")
         topT = Th.text(this, "…", 21f, Th.ACC, true)
@@ -1592,6 +2117,8 @@ class MainActivity : Activity() {
             acctT.text = "حساب الجسر غير متاح: الحاسبة شغالة بالرصيد المكتوب"
         }
 
+        // 15.3: the chart follows the timeframe of the candidate it is drawing.
+        var chartTf = "5m"
         val blockedByNews = News.blackout(news, nowMs)
         var ok: Sig.Cand? = null
         if (blockedByNews == null) {
@@ -1645,6 +2172,7 @@ class MainActivity : Activity() {
             chart.setSignal(c.entry, c.stop, c.tp1, c.tp2, c.tp3, c.dir, c.score)
             chart.setZones(c.entryLo, c.entryHi, c.tp1Lo, c.tp1Hi,
                 c.tp2Lo, c.tp2Hi, c.tp3Lo, c.tp3Hi)
+            chartTf = c.tf
         }
 
         val sb = StringBuilder()
@@ -1705,7 +2233,8 @@ class MainActivity : Activity() {
             for (cd in use) if (!Eight.frameBlocked(cd, bias)) safe.add(cd)
             Notifier.maybe(this, safe)
         }
-        chart.setData(c5)
+        chart.setTf(chartTf)
+        chart.setData(feed.series(chartTf))
         logRefresh(use, feed, blockedByNews == null)
         if (probLine.isNotEmpty()) report = report + "\n\n" + probLine
         btn.isEnabled = true
