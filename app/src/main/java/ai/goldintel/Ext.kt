@@ -746,6 +746,9 @@ object Ext {
             }
             ideas.addAll(Extra.ideas(cs, a, htfBias))
 
+            val vsnap = Wt.snapshot(h, l, c, DoubleArray(n) { cs[it].v })
+            val e200 = Ind.last(Ind.ema(c, 200))
+
             for (idea in ideas) {
                 val strat = idea.first
                 val d = idea.second
@@ -761,46 +764,38 @@ object Ext {
                 val tp3 = Tune.tp3(price, isBuy)
                 val rr = abs(tp1 - price) / risk
 
-                var sc = 0
-                sc = sc + when {
-                    htfBias == "up" && isBuy -> 15
-                    htfBias == "down" && !isBuy -> 15
-                    htfBias == "range" -> 5
-                    else -> 0
+                val ex = HashMap<String, Int>()
+                ex["htf"] = if (htfBias == "up") 1 else if (htfBias == "down") -1 else Wt.NEUTRAL
+                ex["patterns"] = if (bullPattern) 1 else if (bearPattern) -1 else Wt.NEUTRAL
+                ex["vwap"] = if (vw.isNaN()) Wt.NA else if (price >= vw) 1 else -1
+                ex["ema200"] = if (e200.isNaN()) Wt.NA else if (price >= e200) 1 else -1
+                ex["dollar"] = when {
+                    g.dxy.isNaN() -> Wt.NA
+                    g.dxy > 0.4 -> -1
+                    g.dxy < -0.4 -> 1
+                    else -> Wt.NEUTRAL
                 }
-                sc = sc + if ((isBuy && !premium) || (!isBuy && premium)) 15 else 3
-                sc = sc + if (!rsi.isNaN() && ((isBuy && rsi < 55) || (!isBuy && rsi > 45))) 12 else 4
-                sc = sc + if ((isBuy && hist > 0) || (!isBuy && hist < 0)) 12 else 4
-                sc = sc + if (!adxv.isNaN() && adxv >= 22) 10 else 5
-                sc = sc + if (strat.contains("اختراق")) 12 else if (strat.contains("اختلاس")) 10 else 8
-                sc = sc + if (tf == "5m") 8 else if (tf == "15m") 10 else 12
-                sc = sc + if (age < 20) 5 else 1
-                if ((isBuy && bullPattern) || (!isBuy && bearPattern)) sc = sc + 8
+                ex["yield"] = when {
+                    g.yield10.isNaN() -> Wt.NA
+                    g.yield10 > 0.4 -> -1
+                    g.yield10 < -0.4 -> 1
+                    else -> Wt.NEUTRAL
+                }
+                ex["silver"] = when {
+                    g.silver.isNaN() -> Wt.NA
+                    g.silver > 0.5 -> 1
+                    g.silver < -0.5 -> -1
+                    else -> Wt.NEUTRAL
+                }
+                ex["session"] = if (g.thin) -1 else 1
+                ex["news"] = if (g.newsTitle != null) -1 else 1
+                ex["spread"] = Wt.NA
+                val wres = Wt.judge(d, vsnap, ex)
+                val sc = wres.total
 
                 val bl = ArrayList<String>()
-
-                if (!g.dxy.isNaN()) {
-                    if (isBuy && g.dxy > 0.4) { sc = sc - 12; bl.add("الدولار صاعد ضد الشراء") }
-                    if (!isBuy && g.dxy < -0.4) { sc = sc - 12; bl.add("الدولار هابط ضد البيع") }
-                    if (isBuy && g.dxy < -0.4) sc = sc + 5
-                    if (!isBuy && g.dxy > 0.4) sc = sc + 5
-                }
-                if (!g.yield10.isNaN()) {
-                    if (isBuy && g.yield10 > 0.4) { sc = sc - 8; bl.add("العائد صاعد ضد الشراء") }
-                    if (!isBuy && g.yield10 < -0.4) { sc = sc - 8; bl.add("العائد هابط ضد البيع") }
-                }
-                if (!g.silver.isNaN()) {
-                    if (isBuy && g.silver > 0.5) sc = sc + 5
-                    if (!isBuy && g.silver < -0.5) sc = sc + 5
-                }
-                if (g.thin) {
-                    sc = sc - 8
-                    bl.add("سيولة آسيا ضعيفة")
-                }
+                if (g.thin) bl.add("سيولة آسيا ضعيفة")
                 if (g.newsTitle != null) bl.add("قرب خبر قوي: " + g.newsTitle)
-
-                if (sc > 100) sc = 100
-                if (sc < 0) sc = 0
                 if (sc < minScore) bl.add("الجودة " + sc + " أقل من " + minScore)
                 if (age > 30) bl.add("بيانات متأخرة")
 
@@ -809,7 +804,9 @@ object Ext {
                     eta(abs(tp1 - price), a, tfMinutes(tf)),
                     eta(abs(tp2 - price), a, tfMinutes(tf)),
                     eta(abs(tp3 - price), a, tfMinutes(tf)),
-                    strat))
+                    strat,
+                    factorsFor = wres.forIt, factorsAgainst = wres.against,
+                    missing = wres.missing, forSum = wres.forSum, againstSum = wres.againstSum))
             }
         }
 

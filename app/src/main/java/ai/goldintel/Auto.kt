@@ -106,7 +106,35 @@ object Auto {
         return "أقرب خبر قوي: " + e.title + " - " + News.whenText(e.at)
     }
 
-    fun text(f: Feed, news: List<News.Event>, now: Long): String {
+    /** 10.0: the card ends with one explicit conclusion taken from the same scored candidate. */
+    private fun conclusion(news: List<News.Event>, now: Long, cands: List<Sig.Cand>): String {
+        val b = News.blackout(news, now)
+        if (b != null) return "الخلاصة: لا تداول · نافذة خبر قوي: " + b.title
+        if (cands.isEmpty()) return "الخلاصة: لا تداول · مفيش مرشح محسوب على الشموع الحالية"
+        var best = cands[0]
+        for (cd in cands) if (cd.score > best.score) best = cd
+        val sb = StringBuilder()
+        sb.append("الخلاصة: ")
+        sb.append(if (best.dir == "buy") "شراء" else "بيع")
+        sb.append(" على ").append(best.tf)
+        sb.append(" · الجودة ").append(best.score).append("/100")
+        if (best.factorsFor.isEmpty()) {
+            sb.append(" · مفيش عامل مؤيد مسجل")
+        } else {
+            sb.append(" · أقوى سبب: ").append(best.factorsFor[0])
+        }
+        if (!best.ok && best.blockers.isNotEmpty()) {
+            sb.append(" · مرفوضة: ").append(best.blockers[0])
+        }
+        if (best.againstSum > 0 && best.againstSum >= best.forSum) {
+            sb.append(" · الأدلة متعارضة: ")
+            if (best.factorsAgainst.isEmpty()) sb.append("العوامل المعارضة أغلب")
+            else sb.append(best.factorsAgainst[0])
+        }
+        return sb.toString()
+    }
+
+    fun text(f: Feed, news: List<News.Event>, now: Long, cands: List<Sig.Cand> = emptyList()): String {
         if (f.c5.size < 60 || f.c15.size < 60 || f.c1h.size < 60) {
             return "بيانات غير كافية: التحليل الآلي محتاج 60 شمعة على كل فريم"
         }
@@ -191,6 +219,7 @@ object Auto {
         sb.append("\n")
 
         sb.append("مبني على القيم المحسوبة داخل التطبيق، مش نموذج لغوي")
+        sb.append("\n").append(conclusion(news, now, cands))
         return sb.toString()
     }
 }

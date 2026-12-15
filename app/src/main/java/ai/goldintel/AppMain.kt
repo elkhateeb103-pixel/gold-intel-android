@@ -181,7 +181,11 @@ object Sig {
                     val score: Int, val ok: Boolean, val blockers: List<String>,
                     val structure: String, val pd: String, val bos: String,
                     val eta1: String = "", val eta2: String = "", val eta3: String = "",
-                    val strategy: String = "")
+                    val strategy: String = "",
+                    val factorsFor: List<String> = emptyList(),
+                    val factorsAgainst: List<String> = emptyList(),
+                    val missing: List<String> = emptyList(),
+                    val forSum: Int = 0, val againstSum: Int = 0)
 
     fun view(tf: String, cs: List<C>): V {
         val n = cs.size
@@ -296,6 +300,14 @@ object Sig {
             val hist = Ind.macdHist(c)
             val adxv = Ind.adx(h, l, c, 14)
 
+            val vsnap = Wt.snapshot(h, l, c, DoubleArray(n) { cs[it].v })
+            val vw = Ext.vwap(cs)
+            val e200 = Ind.last(Ind.ema(c, 200))
+            val vpats = Ext.patterns(cs, a)
+            var patFlag = 0
+            if (vpats.any { it.contains("قاع مزدوج") || it.contains("رأس وكتفين") || it.contains("مثلث صاعد") }) patFlag = 1
+            if (vpats.any { it.contains("قمة مزدوجة") || it.contains("مثلث هابط") }) patFlag = -1
+
             for (d in listOf("buy", "sell")) {
                 val isBuy = d == "buy"
                 val buf = 0.25 * a
@@ -310,24 +322,13 @@ object Sig {
                 val tp3 = Tune.tp3(price, isBuy)
                 val rr = abs(tp1 - price) / risk
 
-                var sc = 0
-                sc = sc + when {
-                    htf == "up" && isBuy -> 15
-                    htf == "down" && !isBuy -> 15
-                    htf == "range" -> 5
-                    else -> 0
-                }
-                val structOk = (isBuy && structure == "up") || (!isBuy && structure == "down")
-                sc = sc + if (structOk) 20 else 6
-                val bosOk = (isBuy && bos == "up") || (!isBuy && bos == "down")
-                sc = sc + if (bosOk) 12 else 4
-                sc = sc + if ((isBuy && hist > 0) || (!isBuy && hist < 0)) 15 else 4
-                sc = sc + if (!adxv.isNaN() && adxv >= 22) 12 else 5
-                val pdOk = (isBuy && pd == "discount") || (!isBuy && pd == "premium")
-                sc = sc + if (pdOk) 10 else 2
-                sc = sc + if (rr >= 1.5) 10 else if (rr >= 1.0) 6 else 1
-                sc = sc + if (age < 20) 5 else 1
-                if (sc > 100) sc = 100
+                val ex = HashMap<String, Int>()
+                ex["htf"] = if (htf == "up") 1 else if (htf == "down") -1 else Wt.NEUTRAL
+                ex["patterns"] = if (patFlag > 0) 1 else if (patFlag < 0) -1 else Wt.NEUTRAL
+                ex["vwap"] = if (vw.isNaN()) Wt.NA else if (price >= vw) 1 else -1
+                ex["ema200"] = if (e200.isNaN()) Wt.NA else if (price >= e200) 1 else -1
+                val wres = Wt.judge(d, vsnap, ex)
+                val sc = wres.total
 
                 val bl = ArrayList<String>()
                 if (sc < minScore) bl.add("الجودة " + sc + " أقل من " + minScore)
@@ -338,7 +339,9 @@ object Sig {
                     Ext.eta(abs(tp1 - price), a, Ext.tfMinutes(tf)),
                     Ext.eta(abs(tp2 - price), a, Ext.tfMinutes(tf)),
                     Ext.eta(abs(tp3 - price), a, Ext.tfMinutes(tf)),
-                    "بنية السوق"))
+                    "بنية السوق",
+                    factorsFor = wres.forIt, factorsAgainst = wres.against,
+                    missing = wres.missing, forSum = wres.forSum, againstSum = wres.againstSum))
             }
         }
         out.sortByDescending { it.score }
@@ -1145,7 +1148,7 @@ class MainActivity : Activity() {
         storeT.text = Eight.settingsText(this)
         btT.text = Bt.report(bt) + "\n\n===== 15m (شهر) =====\n" + Bt.report(bt15)
         newsT.text = News.text(news, nowMs)
-        autoT.text = Auto.text(feed, news, nowMs)
+        autoT.text = Auto.text(feed, news, nowMs, use)
 
         val acc = bridgeAcc
         if (acc != null) {
@@ -1198,7 +1201,7 @@ class MainActivity : Activity() {
             topT.text = (if (c.dir == "buy") "شراء " else "بيع ") + c.tf + " · " + c.structure
             topT.setTextColor(if (c.dir == "buy") Th.UP else Th.DN)
             topSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            var sub = candidateText(c)
+            var sub = candidateText(c) + Wt.breakdown(c)
             if (!c.ok) {
                 sub = sub + "\nمش مقبولة: " +
                     (if (c.blockers.isEmpty()) "الجودة " + c.score + "/100"
