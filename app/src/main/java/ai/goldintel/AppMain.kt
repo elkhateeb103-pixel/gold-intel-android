@@ -547,6 +547,7 @@ class MainActivity : Activity() {
     private lateinit var topCard: LinearLayout
     private lateinit var topT: TextView
     private lateinit var topSub: TextView
+    private lateinit var autoT: TextView
     private lateinit var listT: TextView
     private lateinit var tfT: TextView
     private lateinit var diagBox: FlowRow
@@ -795,6 +796,11 @@ class MainActivity : Activity() {
         topSub.setPadding(0, Th.dp(this, 8), 0, 0)
         topCard.addView(topSub)
 
+        val autoCard = head("تحليل آلي - من القيم المحسوبة")
+        autoT = Th.text(this, "—", 12f, Th.TX)
+        autoT.setPadding(0, Th.dp(this, 8), 0, 0)
+        autoCard.addView(autoT)
+
         val nc = head("الأخبار المؤثرة - توقيت القاهرة")
         newsT = Th.text(this, "—", 11.5f, Th.TX)
         newsT.setPadding(0, Th.dp(this, 8), 0, 0)
@@ -948,7 +954,7 @@ class MainActivity : Activity() {
         foot.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT)
 
-        addGroup(pc, topCard, nc, cc, foot)
+        addGroup(pc, topCard, autoCard, nc, cc, foot)
         addGroup(lc, bc, fc, dg, tech, tc, jc, copyBtn, foot)
         addGroup(brc, rc, testBtn, bgBtn, btn, foot)
 
@@ -1130,6 +1136,7 @@ class MainActivity : Activity() {
         storeT.text = Eight.settingsText(this)
         btT.text = Bt.report(bt) + "\n\n===== 15m (شهر) =====\n" + Bt.report(bt15)
         newsT.text = News.text(news, nowMs)
+        autoT.text = Auto.text(feed, news, nowMs)
 
         val acc = bridgeAcc
         if (acc != null) {
