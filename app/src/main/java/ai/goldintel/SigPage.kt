@@ -83,7 +83,7 @@ object SigPage {
             }
         }
         if (miss.isNotEmpty()) {
-            val t = Th.text(host, miss, 10.5f, Th.MU)
+            val t = Th.caption(host, miss, Th.Ts.CAPTION, Th.TEXT_SECONDARY)
             t.setPadding(0, Th.dp(host, 6), 0, 0)
             box.addView(t)
         }
@@ -91,19 +91,12 @@ object SigPage {
 
     private fun card(host: Activity, c: Sig.Cand, prob: String?,
                      news: List<News.Event>, at: Long): LinearLayout {
-        val v = LinearLayout(host)
-        v.orientation = LinearLayout.VERTICAL
+        val v = Th.card(host)
         v.layoutDirection = LinearLayout.LAYOUT_DIRECTION_RTL
-        v.background = Th.round(if (c.ok) 0xFF0E2A20.toInt() else 0xFF191E24.toInt(),
-            Th.CARD_EDGE, 16, host)
-        v.setPadding(Th.dp(host, 14), Th.dp(host, 12), Th.dp(host, 14), Th.dp(host, 12))
-        val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT)
-        lp.topMargin = Th.dp(host, 8)
-        v.layoutParams = lp
+        if (c.ok) v.background = Th.glow(host, Th.UP)
 
-        val title = Th.text(host, side(c.dir) + " " + c.tf + " · الجودة " + c.score + "/100",
-            14f, if (c.dir == "buy") Th.UP else Th.DN, true)
+        val title = Th.label(host, side(c.dir) + " " + c.tf + " · الجودة " + c.score + "/100",
+            Th.Ts.HEADLINE, if (c.dir == "buy") Th.UP else Th.DN, true)
         v.addView(title)
 
         val state = if (c.ok) "مقبولة" else if (c.blockers.isEmpty()) {
@@ -111,17 +104,19 @@ object SigPage {
         } else {
             "مرفوضة · " + c.blockers.joinToString(" · ")
         }
-        val sub = Th.text(host, state, 10.5f, if (c.ok) Th.MU else Th.ACC)
-        sub.setPadding(0, Th.dp(host, 4), 0, 0)
+        val sub = Th.caption(host, state, Th.Ts.CAPTION,
+            if (c.ok) Th.TEXT_SECONDARY else Th.ACCENT)
+        sub.setPadding(0, Th.dp(host, Th.Sp.XS), 0, 0)
         v.addView(sub)
 
         val body = StringBuilder()
-        body.append("منطقة الدخول ").append(Zn.line(c.entryLo, c.entryHi, c.entry)).append("\n")
-        body.append("وقف ").append(fmt(c.stop)).append(" · ")
-        body.append(fmt(Math.abs(c.entry - c.stop))).append(" نقطة\n")
-        body.append("هدف 1 ").append(Zn.line(c.tp1Lo, c.tp1Hi, c.tp1)).append("\n")
-        body.append("هدف 2 ").append(Zn.line(c.tp2Lo, c.tp2Hi, c.tp2)).append("\n")
-        body.append("هدف 3 ").append(Zn.line(c.tp3Lo, c.tp3Hi, c.tp3)).append("\n")
+        v.addView(Th.kvRow(host, "دخول", Zn.line(c.entryLo, c.entryHi, c.entry),
+            Th.TEXT_PRIMARY))
+        v.addView(Th.kvRow(host, "وقف", fmt(c.stop), Th.DN,
+            fmt(Math.abs(c.entry - c.stop)) + " نقطة"))
+        v.addView(Th.kvRow(host, "هدف 1", Zn.line(c.tp1Lo, c.tp1Hi, c.tp1), Th.ACCENT))
+        v.addView(Th.kvRow(host, "هدف 2", Zn.line(c.tp2Lo, c.tp2Hi, c.tp2), Th.ACCENT))
+        v.addView(Th.kvRow(host, "هدف 3", Zn.line(c.tp3Lo, c.tp3Hi, c.tp3), Th.ACCENT))
         body.append("مع التوصية ").append(c.forCount).append(" عامل (+").append(c.forSum).append(")")
         body.append(" · ضدها ").append(c.againstCount).append(" (-").append(c.againstSum).append(")\n")
         body.append(if (prob == null || prob.isEmpty()) "الاحتمال: لا يوجد تاريخ كافٍ" else prob)
@@ -129,7 +124,7 @@ object SigPage {
         body.append(" · ").append(newsLine(news, at)).append("\n")
         body.append("صدرت ").append(clock(at)).append(" · ").append(c.tf)
         body.append(" · ").append(if (c.strategy.isBlank()) c.structure else c.strategy)
-        val t = Th.text(host, body.toString(), 11.5f, Th.TX)
+        val t = Th.caption(host, body.toString(), Th.Ts.LABEL, Th.TEXT_PRIMARY)
         t.setPadding(0, Th.dp(host, 6), 0, 0)
         v.addView(t)
         return v
