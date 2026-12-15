@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The palette the design system already draws with, now readable by Material too. -->
+    <color name="gold_bg">#FF07090C</color>
+    <color name="gold_surface">#FF10161D</color>
+    <color name="gold_surface_elev">#FF151E28</color>
+    <color name="gold_edge">#FF1E2833</color>
+    <color name="gold_divider">#FF1B2530</color>
+    <color name="gold_text">#FFE9EEF4</color>
+    <color name="gold_text_secondary">#FF8493A5</color>
+    <color name="gold_accent">#FFF0B90B</color>
+    <color name="gold_on_accent">#FF12161B</color>
+    <color name="gold_error">#FFEA3943</color>
+    <color name="gold_up">#FF16C784</color>
+</resources>

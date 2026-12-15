@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Material 3 under the app's own dark palette: every Material component that arrives
+         from 17.0 on takes its colour from these slots, never from a default. -->
+    <style name="Theme.GoldIntel" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/gold_accent</item>
+        <item name="colorOnPrimary">@color/gold_on_accent</item>
+        <item name="colorPrimaryContainer">@color/gold_surface_elev</item>
+        <item name="colorOnPrimaryContainer">@color/gold_text</item>
+        <item name="colorSecondary">@color/gold_accent</item>
+        <item name="colorOnSecondary">@color/gold_on_accent</item>
+        <item name="colorSurface">@color/gold_surface</item>
+        <item name="colorOnSurface">@color/gold_text</item>
+        <item name="colorSurfaceVariant">@color/gold_surface_elev</item>
+        <item name="colorOnSurfaceVariant">@color/gold_text_secondary</item>
+        <item name="colorOutline">@color/gold_edge</item>
+        <item name="colorError">@color/gold_error</item>
+        <item name="colorOnError">@color/gold_text</item>
+        <item name="android:colorBackground">@color/gold_bg</item>
+        <item name="android:windowBackground">@color/gold_bg</item>
+        <item name="android:statusBarColor">@color/gold_bg</item>
+        <item name="android:navigationBarColor">@color/gold_bg</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

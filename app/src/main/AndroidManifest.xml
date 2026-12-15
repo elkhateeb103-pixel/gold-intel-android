@@ -11,7 +11,7 @@
         android:label="Gold Intel"
         android:supportsRtl="true"
         android:usesCleartextTraffic="true"
-        android:theme="@android:style/Theme.Material.NoActionBar">
+        android:theme="@style/Theme.GoldIntel">
 
         <activity
             android:name=".MainActivity"
