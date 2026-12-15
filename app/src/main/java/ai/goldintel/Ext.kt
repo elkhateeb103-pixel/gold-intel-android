@@ -389,6 +389,7 @@ object Ext {
             }
         }
 
+        out.addAll(Pat3.patterns(cs, atr))
         if (out.isEmpty()) out.add("مفيش نموذج هندسي مكتمل على 5m دلوقتي")
         return out
     }
@@ -589,6 +590,7 @@ object Ext {
         }
 
         sb.append(Ind2.card(c5, c15, c1h))
+        sb.append(Ind3.card(c5, c15, c1h))
         return sb.toString()
     }
 
@@ -611,6 +613,131 @@ object Ext {
         else -> 5
     }
 
+    /** One bar's worth of setups: its ATR, the 60-bar range it sits in, and every idea the rules
+     *  produce for that bar. The live scan and the historical replay in Prob.kt both come through
+     *  here, so an instance counted from history is the same rule that produced the live candidate. */
+    class Bar(val a: Double, val price: Double, val hi: Double, val lo: Double,
+              val ideas: List<Triple<String, String, String>>)
+
+    fun barIdeas(tf: String, cs: List<C>, htfBias: String, spot: Double?): Bar? {
+        val n = cs.size
+        if (n < 60) return null
+        val c = DoubleArray(n) { cs[it].c }
+        val h = DoubleArray(n) { cs[it].h }
+        val l = DoubleArray(n) { cs[it].l }
+        val a = Ind.last(Ind.atr(h, l, c, 14))
+        if (a.isNaN() || a <= 0.0) return null
+        val price = if (spot != null && tf == "5m") spot else c[n - 1]
+        val rsi = Ind.last(Ind.rsi(c, 14))
+        val bands = bb(c)
+        val e20 = Ind.last(Ind.ema(c, 20))
+        val e50 = Ind.last(Ind.ema(c, 50))
+        val vw = vwap(cs)
+        val pv = pivots(cs)
+        var hi = h[n - 60]
+        var lo = l[n - 60]
+        var i = n - 60
+        while (i < n) {
+            if (h[i] > hi) hi = h[i]
+            if (l[i] < lo) lo = l[i]
+            i = i + 1
+        }
+        val premium = price > (hi + lo) / 2.0
+        val fibs = fib(hi, lo)
+        val cds = candles(cs)
+        val ideas = ArrayList<Triple<String, String, String>>()
+
+        if (!e20.isNaN()) {
+            if (htfBias == "up" && price <= e20 + 0.2 * a && !premium) {
+                ideas.add(Triple("ارتداد EMA20", "buy", "ارتداد للـEMA20 مع ترند صاعد"))
+            }
+            if (htfBias == "down" && price >= e20 - 0.2 * a && premium) {
+                ideas.add(Triple("ارتداد EMA20", "sell", "ارتداد للـEMA20 مع ترند هابط"))
+            }
+        }
+        if (!e50.isNaN()) {
+            if (htfBias == "up" && price <= e50 + 0.3 * a && !premium) {
+                ideas.add(Triple("ارتداد EMA50", "buy", "عودة للـEMA50 مع ترند صاعد"))
+            }
+            if (htfBias == "down" && price >= e50 - 0.3 * a && premium) {
+                ideas.add(Triple("ارتداد EMA50", "sell", "عودة للـEMA50 مع ترند هابط"))
+            }
+        }
+        if (!vw.isNaN()) {
+            if (htfBias == "up" && price <= vw + 0.3 * a && price >= vw - 0.6 * a) {
+                ideas.add(Triple("ارتداد VWAP", "buy", "عند VWAP اليومي مع ترند صاعد"))
+            }
+            if (htfBias == "down" && price >= vw - 0.3 * a && price <= vw + 0.6 * a) {
+                ideas.add(Triple("ارتداد VWAP", "sell", "عند VWAP اليومي مع ترند هابط"))
+            }
+        }
+        if (pv.size == 5) {
+            if (abs(price - pv[2]) < 0.4 * a && htfBias == "up") {
+                ideas.add(Triple("ارتداد بيفوت", "buy", "عند الدعم S1 اليومي"))
+            }
+            if (abs(price - pv[1]) < 0.4 * a && htfBias == "down") {
+                ideas.add(Triple("ارتداد بيفوت", "sell", "عند المقاومة R1 اليومية"))
+            }
+        }
+        if (htfBias == "up") {
+            if (abs(price - fibs[3]) < 0.35 * a || abs(price - fibs[4]) < 0.35 * a) {
+                ideas.add(Triple("فيبو مع الترند", "buy", "عند 0.5 أو 0.618 فيبو مع ترند صاعد"))
+            }
+        }
+        if (htfBias == "down") {
+            if (abs(price - fibs[2]) < 0.35 * a || abs(price - fibs[3]) < 0.35 * a) {
+                ideas.add(Triple("فيبو مع الترند", "sell", "عند 0.382 أو 0.5 فيبو مع ترند هابط"))
+            }
+        }
+        if (!bands.upper.isNaN() && bands.width < 0.006) {
+            if (price > bands.upper) {
+                ideas.add(Triple("انفجار بولينجر", "buy", "اختراق علوي بعد انضغاط التذبذب"))
+            }
+            if (price < bands.lower) {
+                ideas.add(Triple("انفجار بولينجر", "sell", "كسر سفلي بعد انضغاط التذبذب"))
+            }
+        }
+        for (cd in cds) {
+            if (cd.second == "buy" && htfBias == "up") {
+                ideas.add(Triple("شموع", "buy", cd.first + " مع ترند صاعد"))
+            }
+            if (cd.second == "sell" && htfBias == "down") {
+                ideas.add(Triple("شموع", "sell", cd.first + " مع ترند هابط"))
+            }
+        }
+        var hh20 = h[n - 21]
+        var ll20 = l[n - 21]
+        i = n - 21
+        while (i < n - 1) {
+            if (h[i] > hh20) hh20 = h[i]
+            if (l[i] < ll20) ll20 = l[i]
+            i = i + 1
+        }
+        if (c[n - 1] > hh20 && c[n - 1] - hh20 < 1.0 * a) {
+            ideas.add(Triple("اختراق وريتست", "buy", "اختراق وإعادة اختبار أعلى 20 شمعة"))
+        }
+        if (c[n - 1] < ll20 && ll20 - c[n - 1] < 1.0 * a) {
+            ideas.add(Triple("اختراق وريتست", "sell", "كسر وإعادة اختبار أدنى 20 شمعة"))
+        }
+        if (!rsi.isNaN() && !bands.lower.isNaN()) {
+            if (rsi < 32 && price <= bands.lower + 0.3 * a) {
+                ideas.add(Triple("ارتداد رينج", "buy", "RSI تحت 32 عند الحد السفلي"))
+            }
+            if (rsi > 68 && price >= bands.upper - 0.3 * a) {
+                ideas.add(Triple("ارتداد رينج", "sell", "RSI فوق 68 عند الحد الأعلى"))
+            }
+        }
+        if (h[n - 1] > hh20 && c[n - 1] < hh20) {
+            ideas.add(Triple("اختلاس سيولة", "sell", "اختلاس سيولة فوق القمة وإغلاق تحتها"))
+        }
+        if (l[n - 1] < ll20 && c[n - 1] > ll20) {
+            ideas.add(Triple("اختلاس سيولة", "buy", "اختلاس سيولة تحت القاع وإغلاق فوقه"))
+        }
+        ideas.addAll(Extra.ideas(cs, a, htfBias))
+        ideas.addAll(Set3.ideas(cs, a, htfBias))
+        return Bar(a, price, hi, lo, ideas)
+    }
+
     fun strategies(tfs: List<Pair<String, List<C>>>, spot: Double?, minScore: Int): List<Sig.Cand> {
         val out = ArrayList<Sig.Cand>()
         val now = System.currentTimeMillis()
@@ -624,132 +751,23 @@ object Ext {
             val cs = p.second
             val n = cs.size
             if (n < 60) continue
-            val c = DoubleArray(n) { cs[it].c }
-            val h = DoubleArray(n) { cs[it].h }
-            val l = DoubleArray(n) { cs[it].l }
-            val a = Ind.last(Ind.atr(h, l, c, 14))
-            if (a.isNaN() || a <= 0) continue
-            val price = if (spot != null && tf == "5m") spot else c[n - 1]
-            val rsi = Ind.last(Ind.rsi(c, 14))
-            val bands = bb(c)
-            val e20 = Ind.last(Ind.ema(c, 20))
-            val e50 = Ind.last(Ind.ema(c, 50))
-            val hist = Ind.macdHist(c)
-            val adxv = Ind.adx(h, l, c, 14)
+            val bar = barIdeas(tf, cs, htfBias, spot) ?: continue
+            val a = bar.a
+            val price = bar.price
+            val hi = bar.hi
+            val lo = bar.lo
             val age = (now - cs[n - 1].t) / 60000.0
             val vw = vwap(cs)
-            val pv = pivots(cs)
-
-            var hi = h[n - 60]
-            var lo = l[n - 60]
-            var i = n - 60
-            while (i < n) {
-                if (h[i] > hi) hi = h[i]
-                if (l[i] < lo) lo = l[i]
-                i = i + 1
-            }
-            val mid = (hi + lo) / 2.0
-            val premium = price > mid
-            val fibs = fib(hi, lo)
             val pats = patterns(cs, a)
             val bullPattern = pats.any { it.contains("قاع مزدوج") || it.contains("رأس وكتفين") || it.contains("مثلث صاعد") }
             val bearPattern = pats.any { it.contains("قمة مزدوجة") || it.contains("مثلث هابط") }
-            val cds = candles(cs)
-
-            val ideas = ArrayList<Triple<String, String, String>>()
-
-            if (!e20.isNaN()) {
-                if (htfBias == "up" && price <= e20 + 0.2 * a && !premium) {
-                    ideas.add(Triple("ارتداد EMA20", "buy", "ارتداد للـEMA20 مع ترند صاعد"))
-                }
-                if (htfBias == "down" && price >= e20 - 0.2 * a && premium) {
-                    ideas.add(Triple("ارتداد EMA20", "sell", "ارتداد للـEMA20 مع ترند هابط"))
-                }
-            }
-            if (!e50.isNaN()) {
-                if (htfBias == "up" && price <= e50 + 0.3 * a && !premium) {
-                    ideas.add(Triple("ارتداد EMA50", "buy", "عودة للـEMA50 مع ترند صاعد"))
-                }
-                if (htfBias == "down" && price >= e50 - 0.3 * a && premium) {
-                    ideas.add(Triple("ارتداد EMA50", "sell", "عودة للـEMA50 مع ترند هابط"))
-                }
-            }
-            if (!vw.isNaN()) {
-                if (htfBias == "up" && price <= vw + 0.3 * a && price >= vw - 0.6 * a) {
-                    ideas.add(Triple("ارتداد VWAP", "buy", "عند VWAP اليومي مع ترند صاعد"))
-                }
-                if (htfBias == "down" && price >= vw - 0.3 * a && price <= vw + 0.6 * a) {
-                    ideas.add(Triple("ارتداد VWAP", "sell", "عند VWAP اليومي مع ترند هابط"))
-                }
-            }
-            if (pv.size == 5) {
-                if (abs(price - pv[2]) < 0.4 * a && htfBias == "up") {
-                    ideas.add(Triple("ارتداد بيفوت", "buy", "عند الدعم S1 اليومي"))
-                }
-                if (abs(price - pv[1]) < 0.4 * a && htfBias == "down") {
-                    ideas.add(Triple("ارتداد بيفوت", "sell", "عند المقاومة R1 اليومية"))
-                }
-            }
-            if (htfBias == "up") {
-                if (abs(price - fibs[3]) < 0.35 * a || abs(price - fibs[4]) < 0.35 * a) {
-                    ideas.add(Triple("فيبو مع الترند", "buy", "عند 0.5 أو 0.618 فيبو مع ترند صاعد"))
-                }
-            }
-            if (htfBias == "down") {
-                if (abs(price - fibs[2]) < 0.35 * a || abs(price - fibs[3]) < 0.35 * a) {
-                    ideas.add(Triple("فيبو مع الترند", "sell", "عند 0.382 أو 0.5 فيبو مع ترند هابط"))
-                }
-            }
-            if (!bands.upper.isNaN() && bands.width < 0.006) {
-                if (price > bands.upper) {
-                    ideas.add(Triple("انفجار بولينجر", "buy", "اختراق علوي بعد انضغاط التذبذب"))
-                }
-                if (price < bands.lower) {
-                    ideas.add(Triple("انفجار بولينجر", "sell", "كسر سفلي بعد انضغاط التذبذب"))
-                }
-            }
-            for (cd in cds) {
-                if (cd.second == "buy" && htfBias == "up") {
-                    ideas.add(Triple("شموع", "buy", cd.first + " مع ترند صاعد"))
-                }
-                if (cd.second == "sell" && htfBias == "down") {
-                    ideas.add(Triple("شموع", "sell", cd.first + " مع ترند هابط"))
-                }
-            }
-            var hh20 = h[n - 21]
-            var ll20 = l[n - 21]
-            i = n - 21
-            while (i < n - 1) {
-                if (h[i] > hh20) hh20 = h[i]
-                if (l[i] < ll20) ll20 = l[i]
-                i = i + 1
-            }
-            if (c[n - 1] > hh20 && c[n - 1] - hh20 < 1.0 * a) {
-                ideas.add(Triple("اختراق وريتست", "buy", "اختراق وإعادة اختبار أعلى 20 شمعة"))
-            }
-            if (c[n - 1] < ll20 && ll20 - c[n - 1] < 1.0 * a) {
-                ideas.add(Triple("اختراق وريتست", "sell", "كسر وإعادة اختبار أدنى 20 شمعة"))
-            }
-            if (!rsi.isNaN() && !bands.lower.isNaN()) {
-                if (rsi < 32 && price <= bands.lower + 0.3 * a) {
-                    ideas.add(Triple("ارتداد رينج", "buy", "RSI تحت 32 عند الحد السفلي"))
-                }
-                if (rsi > 68 && price >= bands.upper - 0.3 * a) {
-                    ideas.add(Triple("ارتداد رينج", "sell", "RSI فوق 68 عند الحد الأعلى"))
-                }
-            }
-            if (h[n - 1] > hh20 && c[n - 1] < hh20) {
-                ideas.add(Triple("اختلاس سيولة", "sell", "اختلاس سيولة فوق القمة وإغلاق تحتها"))
-            }
-            if (l[n - 1] < ll20 && c[n - 1] > ll20) {
-                ideas.add(Triple("اختلاس سيولة", "buy", "اختلاس سيولة تحت القاع وإغلاق فوقه"))
-            }
-            ideas.addAll(Extra.ideas(cs, a, htfBias))
-
+            val c = DoubleArray(n) { cs[it].c }
+            val h = DoubleArray(n) { cs[it].h }
+            val l = DoubleArray(n) { cs[it].l }
             val vsnap = Wt.snapshot(h, l, c, DoubleArray(n) { cs[it].v })
             val e200 = Ind.last(Ind.ema(c, 200))
 
-            for (idea in ideas) {
+            for (idea in bar.ideas) {
                 val strat = idea.first
                 val d = idea.second
                 val isBuy = d == "buy"

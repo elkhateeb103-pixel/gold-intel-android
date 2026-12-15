@@ -268,8 +268,9 @@ object Set3 {
         }
 
         // 11) EMA ribbon alignment.
-        if (!e8.isNaN() && !e21s[0].isNaN() && !e50.isNaN() && !e200.isNaN()) {
-            val e21 = Ind.last(e21s)
+        val e21r = Ind.last(e21s)
+        if (!e8.isNaN() && !e21r.isNaN() && !e50.isNaN() && !e200.isNaN()) {
+            val e21 = e21r
             if (e8 > e21 && e21 > e50 && e50 > e200) {
                 out.add(Triple("ترتيب شريط EMA", "buy", "8 فوق 21 فوق 50 فوق 200"))
             }
@@ -355,7 +356,7 @@ object Set3 {
 
         // 18) a double liquidity sweep of the twenty-bar extreme, closed back inside.
         if (l[n - 2] < ll20 && l[n - 1] < ll20 && c[n - 1] > ll20) {
-            out.add(Triple("كنس سيولة مزدوج", "buy", "قاع " + fmt(ll20) + " اتكسf مرتين والإغلاق رجع فوقه"))
+            out.add(Triple("كنس سيولة مزدوج", "buy", "قاع " + fmt(ll20) + " اتكسر مرتين والإغلاق رجع فوقه"))
         }
         if (h[n - 2] > hh20 && h[n - 1] > hh20 && c[n - 1] < hh20) {
             out.add(Triple("كنس سيولة مزدوج", "sell", "قمة " + fmt(hh20) + " اتكسرت مرتين والإغلاق رجع تحتها"))
