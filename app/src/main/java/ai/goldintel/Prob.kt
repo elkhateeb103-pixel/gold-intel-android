@@ -276,6 +276,28 @@ object Prob {
         return S(nn, t1, t2, t3, st, barsSum, sumWin, sumLoss, sumRisk, sumWinR, from, to)
     }
 
+    /**
+     * 15.1: one line for the signals page - the rate with the size of the sample beside
+     * it, never a rate on its own and never a forecast.
+     */
+    fun summary(c: Sig.Cand, cs: List<C>, c1h: List<C>): String {
+        val name = if (c.strategy.isBlank()) c.structure else c.strategy
+        val s = try {
+            sample(cs, c1h, c.tf, name, c.dir)
+        } catch (e: Exception) {
+            null
+        }
+        if (s == null || s.n == 0) return "الاحتمال: لا يوجد تاريخ كافٍ لهذا الفريم"
+        val rate = Math.round(100.0 * s.tp1 / s.n).toInt()
+        val sb = StringBuilder()
+        sb.append("الاحتمال: TP1 ").append(rate).append("% من ").append(s.n)
+        sb.append(" حالة مشابهة · TP2 ").append(s.tp2)
+        sb.append(" · TP3 ").append(s.tp3).append(" · وقف ").append(s.stop)
+        if (s.n < SMALL) sb.append(" · عينة صغيرة")
+        sb.append(" · ").append(day(s.from)).append(" إلى ").append(day(s.to))
+        return sb.toString()
+    }
+
     private fun day(ms: Long): String {
         val f = java.text.SimpleDateFormat("dd/MM", java.util.Locale.US)
         return f.format(java.util.Date(ms))

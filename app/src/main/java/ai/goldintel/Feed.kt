@@ -29,7 +29,14 @@ data class Feed(
     val spreadAvg: Double,
     val spreadBlock: String,
     val spreadNote: String
-)
+) {
+    /** 15.1: the candles of one timeframe, whatever card is asking for them. */
+    fun series(tf: String): List<C> = when (tf) {
+        "15m" -> c15
+        "1h" -> c1h
+        else -> c5
+    }
+}
 
 object Fd {
 

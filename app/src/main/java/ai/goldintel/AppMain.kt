@@ -891,6 +891,8 @@ class MainActivity : Activity() {
     private lateinit var fileT: TextView
     private lateinit var storeT: TextView
     private lateinit var selfT: TextView
+    private lateinit var sigHead: TextView
+    private lateinit var sigBox: LinearLayout
 
     private var report = ""
     private var histLoading = false
@@ -1304,14 +1306,24 @@ class MainActivity : Activity() {
         foot.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT)
 
+        val sg = head("التوصيات - صفحة الإشارات")
+        sigHead = Th.text(this, "لسه مفيش تحديث كامل · اضغط تحديث الآن", 11f, Th.MU)
+        sigHead.setPadding(0, Th.dp(this, 8), 0, 0)
+        sg.addView(sigHead)
+        sigBox = LinearLayout(this)
+        sigBox.orientation = LinearLayout.VERTICAL
+        sigBox.layoutDirection = LinearLayout.LAYOUT_DIRECTION_RTL
+        sg.addView(sigBox)
+
         addGroup(pc, topCard, autoCard, nc, cc, foot)
         addGroup(lc, bc, hcard, ccard, fc, dg, tech, tc, jc, stc, copyBtn, foot)
         addGroup(brc, rc, testBtn, bgBtn, btn, foot)
+        addGroup(sg, foot)
 
         val bar = LinearLayout(this)
         bar.orientation = LinearLayout.HORIZONTAL
         bar.setPadding(0, Th.dp(this, 6), 0, Th.dp(this, 10))
-        val names = arrayListOf("نظرة", "تحليل", "مخاطرة")
+        val names = arrayListOf("نظرة", "تحليل", "مخاطرة", "التوصيات")
         var i = 0
         while (i < names.size) {
             val t = tab(names[i])
@@ -1387,6 +1399,21 @@ class MainActivity : Activity() {
                 } catch (e: Exception) {
                     probLine = "الاحتمال التاريخي: غير متاح (" + (e.message ?: "خطأ") + ")"
                 }
+                // 15.1: the probability each card shows, computed once per candidate here
+                // on this thread, not on the UI thread while the page is being built.
+                val probs = HashMap<String, String>()
+                var pi = 0
+                while (pi < guarded.size && pi < 8) {
+                    val c = guarded[pi]
+                    pi = pi + 1
+                    val k = SigPage.key(c)
+                    if (probs.containsKey(k)) continue
+                    probs.put(k, try {
+                        Prob.summary(c, f.series(c.tf), f.c1h)
+                    } catch (e: Exception) {
+                        "الاحتمال: غير متاح"
+                    })
+                }
                 val diag = Ext.diag(f.c5, f.c15, f.c1h)
                 val bt = Bt.run(Hist.deep(this, "5m", f.c5))
                 val bt15 = Bt.run(Hist.deep(this, "15m", f.c15))
@@ -1394,7 +1421,7 @@ class MainActivity : Activity() {
                 val news = News.load()
                 ui.post {
                     bridgeAcc = acc
-                    show(guarded, f, diag, bt, bt15, ctx, news, probLine)
+                    show(guarded, f, diag, bt, bt15, ctx, news, probLine, probs)
                 }
             } catch (e: Exception) {
                 val m = e.message ?: "خطأ"
@@ -1484,7 +1511,8 @@ class MainActivity : Activity() {
     }
 
     private fun show(list: List<Sig.Cand>, feed: Feed, diag: String, bt: Bt.Stats, bt15: Bt.Stats,
-                     ctx: List<Ctx.Trend>, news: List<News.Event>, probLine: String) {
+                     ctx: List<Ctx.Trend>, news: List<News.Event>, probLine: String,
+                     probs: HashMap<String, String>) {
         val f = SimpleDateFormat("HH:mm:ss", Locale.US)
         val c5 = feed.c5
         val c15 = feed.c15
@@ -1540,6 +1568,7 @@ class MainActivity : Activity() {
         calT.text = Cal.card(this)
         newsT.text = News.text(news, nowMs)
         fillAuto(Auto.text(feed, news, nowMs, use))
+        SigPage.fill(this, sigHead, sigBox, use, probs, news, nowMs, feed)
 
         val acc = bridgeAcc
         if (acc != null) {
