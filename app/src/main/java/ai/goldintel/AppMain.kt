@@ -2,6 +2,8 @@ package ai.goldintel
 
 import android.Manifest
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Canvas
@@ -178,7 +180,8 @@ object Sig {
                     val tp1: Double, val tp2: Double, val tp3: Double, val rr: Double,
                     val score: Int, val ok: Boolean, val blockers: List<String>,
                     val structure: String, val pd: String, val bos: String,
-                    val eta1: String = "", val eta2: String = "", val eta3: String = "")
+                    val eta1: String = "", val eta2: String = "", val eta3: String = "",
+                    val strategy: String = "")
 
     fun view(tf: String, cs: List<C>): V {
         val n = cs.size
@@ -334,7 +337,8 @@ object Sig {
                     bl.isEmpty(), bl, structure, pd, bos,
                     Ext.eta(abs(tp1 - price), a, Ext.tfMinutes(tf)),
                     Ext.eta(abs(tp2 - price), a, Ext.tfMinutes(tf)),
-                    Ext.eta(abs(tp3 - price), a, Ext.tfMinutes(tf))))
+                    Ext.eta(abs(tp3 - price), a, Ext.tfMinutes(tf)),
+                    "بنية السوق"))
             }
         }
         out.sortByDescending { it.score }
@@ -556,6 +560,10 @@ class MainActivity : Activity() {
     private lateinit var testBtn: Button
     private lateinit var content: LinearLayout
     private lateinit var scroll: ScrollView
+    private lateinit var trackT: TextView
+    private lateinit var rejT: TextView
+
+    private var report = ""
 
     private val tabs = ArrayList<TextView>()
     private val groups = ArrayList<ArrayList<View>>()
@@ -778,6 +786,19 @@ class MainActivity : Activity() {
         dlp.topMargin = Th.dp(this, 8)
         dg.addView(diagBox, dlp)
 
+        val tc = head("تتبع التوصيات - من الشموع نفسها")
+        trackT = Th.text(this, "—", 11.5f, Th.TX)
+        trackT.setPadding(0, Th.dp(this, 8), 0, 0)
+        tc.addView(trackT)
+
+        val jc = head("سجل المرفوض - الأسباب")
+        rejT = Th.text(this, "—", 11.5f, Th.TX)
+        rejT.setPadding(0, Th.dp(this, 8), 0, 0)
+        jc.addView(rejT)
+
+        val copyBtn = Th.action(this, "نسخ التقرير")
+        copyBtn.setOnClickListener { copyReport() }
+
         val rc = head("حاسبة المخاطرة USC")
         balE = field("الرصيد مثال 50000", "")
         rc.addView(balE)
@@ -824,7 +845,7 @@ class MainActivity : Activity() {
             LinearLayout.LayoutParams.WRAP_CONTENT)
 
         addGroup(pc, topCard, nc, cc, foot)
-        addGroup(lc, bc, fc, dg, foot)
+        addGroup(lc, bc, fc, dg, tc, jc, copyBtn, foot)
         addGroup(rc, testBtn, bgBtn, btn, foot)
 
         val bar = LinearLayout(this)
@@ -865,7 +886,7 @@ class MainActivity : Activity() {
                 val bt15 = Bt.run(c15)
                 val ctx = Ctx.read()
                 val news = News.load()
-                ui.post { show(all, c5, sp0, spAt, diag, bt, bt15, ctx, news) }
+                ui.post { show(all, c5, c15, c1h, sp0, spAt, diag, bt, bt15, ctx, news) }
             } catch (e: Exception) {
                 val m = e.message ?: "خطأ"
                 ui.post {
@@ -926,8 +947,9 @@ class MainActivity : Activity() {
         priceAgeT.text = if (stale) "تحديث السعر: " + span + " · آخر سعر معروف" else "تحديث السعر: " + span
     }
 
-    private fun show(list: List<Sig.Cand>, c5: List<C>, sp0: Double?, spAt: Long, diag: String,
-                     bt: Bt.Stats, bt15: Bt.Stats, ctx: List<Ctx.Trend>, news: List<News.Event>) {
+    private fun show(list: List<Sig.Cand>, c5: List<C>, c15: List<C>, c1h: List<C>, sp0: Double?, spAt: Long,
+                     diag: String, bt: Bt.Stats, bt15: Bt.Stats, ctx: List<Ctx.Trend>,
+                     news: List<News.Event>) {
         val f = SimpleDateFormat("HH:mm:ss", Locale.US)
         val px = if (sp0 != null) sp0 else c5[c5.size - 1].c
         priceT.text = fmt(px)
@@ -1043,9 +1065,46 @@ class MainActivity : Activity() {
 
         if (blockedByNews == null) Notifier.maybe(this, list)
         chart.setData(c5)
+        logRefresh(list, c5, c15, c1h, blockedByNews == null)
         btn.isEnabled = true
         btn.text = "تحديث الآن"
         refreshing = false
+    }
+
+    private fun logRefresh(list: List<Sig.Cand>, c5: List<C>, c15: List<C>, c1h: List<C>,
+                           accepted: Boolean) {
+        try {
+            val byTf = HashMap<String, List<C>>()
+            byTf["5m"] = c5
+            byTf["15m"] = c15
+            byTf["1h"] = c1h
+            val t = Logs.refresh(this, list, byTf, accepted)
+            trackT.text = t.first + "\n\n" + t.second
+            rejT.text = t.third
+            report = "===== تتبع التوصيات =====\n" + t.first +
+                "\n\n===== أداء الاستراتيجيات =====\n" + t.second +
+                "\n\n===== سجل المرفوض =====\n" + t.third
+        } catch (e: Exception) {
+            trackT.text = "تعذر بناء التتبع: " + (e.message ?: "خطأ")
+            rejT.text = "تعذر بناء سجل المرفوض"
+        }
+    }
+
+    private fun copyReport() {
+        val txt = if (report.isBlank()) {
+            "مفيش تقرير لسه - استنى أول تحديث كامل للبيانات"
+        } else report
+        try {
+            val cm = getSystemService(ClipboardManager::class.java)
+            if (cm == null) {
+                status.text = "الحافظة مش متاحة على الجهاز"
+                return
+            }
+            cm.setPrimaryClip(ClipData.newPlainText("gold-intel", txt))
+            status.text = "التقرير اتنسخ - الصقه في أي مكان"
+        } catch (e: Exception) {
+            status.text = "نسخ التقرير فشل: " + (e.message ?: "خطأ")
+        }
     }
 
     private fun calcRun() {

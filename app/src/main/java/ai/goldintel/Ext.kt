@@ -668,7 +668,8 @@ object Ext {
                     strat, idea.third, strat,
                     eta(abs(tp1 - price), a, tfMinutes(tf)),
                     eta(abs(tp2 - price), a, tfMinutes(tf)),
-                    eta(abs(tp3 - price), a, tfMinutes(tf))))
+                    eta(abs(tp3 - price), a, tfMinutes(tf)),
+                    strat))
             }
         }
 
