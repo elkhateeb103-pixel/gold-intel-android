@@ -206,12 +206,18 @@ object Gd {
                 bl.add("السعر بعد عن الدخول")
             }
             val ok = cd.ok && bl.size == cd.blockers.size
+            // Every field the candidate came in with is carried through: this guard only adds a
+            // blocker and recomputes ok. Drop one here and the score keeps its value while the
+            // reasons behind it disappear from the card.
             out.add(Sig.Cand(
                 tf = cd.tf, dir = cd.dir, entry = cd.entry, stop = cd.stop,
                 tp1 = cd.tp1, tp2 = cd.tp2, tp3 = cd.tp3, rr = cd.rr,
                 score = cd.score, ok = ok, blockers = bl,
                 structure = cd.structure, pd = cd.pd, bos = cd.bos,
-                eta1 = cd.eta1, eta2 = cd.eta2, eta3 = cd.eta3, strategy = cd.strategy
+                eta1 = cd.eta1, eta2 = cd.eta2, eta3 = cd.eta3, strategy = cd.strategy,
+                factorsFor = cd.factorsFor, factorsAgainst = cd.factorsAgainst,
+                missing = cd.missing, forSum = cd.forSum, againstSum = cd.againstSum,
+                avail = cd.avail, forCount = cd.forCount, againstCount = cd.againstCount
             ))
         }
         out.sortByDescending { it.score }
