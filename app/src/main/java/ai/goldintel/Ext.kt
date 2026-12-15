@@ -249,6 +249,146 @@ object Ext {
                 out.add("مثلث هابط - قاع أفقى وقمم هابطة")
             }
         }
+
+        // ---------- 9.0: the eight more structural patterns ----------
+        // Every one of them is drawn from the swing pivots above and reported with its boundary:
+        // ✓ مكسور when the newest close is beyond it, «لسه» while it is still inside.
+        val cnt = cs.size
+        if (lows.size >= 2 && highs.size >= 2) {
+            val lh1 = highs[highs.size - 2]
+            val lh2 = highs[highs.size - 1]
+            val ll1 = lows[lows.size - 2]
+            val ll2 = lows[lows.size - 1]
+            val dh = (lh2.second - lh1.second) / max(1, lh2.first - lh1.first).toDouble()
+            val dl = (ll2.second - ll1.second) / max(1, ll2.first - ll1.first).toDouble()
+            val flat = 0.15 * atr
+            val upper = lh2.second + dh * (cnt - 1 - lh2.first)
+            val lower = ll2.second + dl * (cnt - 1 - ll2.first)
+            if (dh > 0 && dl > 0 && abs(dh - dl) <= flat) {
+                val note = if (last > upper) "✓ مكسور لأعلى" else "لسه"
+                out.add("قناة صاعدة - حد علوي " + fmt(upper) + " وحد سفلي " + fmt(lower) + " - " + note)
+            } else if (dh < 0 && dl < 0 && abs(dh - dl) <= flat) {
+                val note = if (last < lower) "✓ مكسور لتحت" else "لسه"
+                out.add("قناة هابطة - حد علوي " + fmt(upper) + " وحد سفلي " + fmt(lower) + " - " + note)
+            } else if (dh > 0 && dl > 0 && dl - dh > flat) {
+                val note = if (last < lower) "✓ مكسور لتحت" else "لسه"
+                out.add("وتد صاعد - الحد السفلي " + fmt(lower) + " - " + note)
+            } else if (dh < 0 && dl < 0 && dl - dh > flat) {
+                val note = if (last > upper) "✓ مكسور لأعلى" else "لسه"
+                out.add("وتد هابط - الحد العلوي " + fmt(upper) + " - " + note)
+            }
+        }
+
+        if (highs.size >= 3) {
+            val a1 = highs[highs.size - 3]
+            val a2 = highs[highs.size - 2]
+            val a3 = highs[highs.size - 1]
+            if (abs(a1.second - a2.second) <= tol && abs(a2.second - a3.second) <= tol &&
+                a3.first - a1.first >= 8) {
+                val neck = lows.filter { it.first > a1.first && it.first < a3.first }
+                    .minByOrNull { it.second }
+                if (neck != null) {
+                    val note = if (last < neck.second) "✓ مكسور" else "لسه"
+                    out.add("قمة ثلاثية " + fmt(a1.second) + "/" + fmt(a2.second) + "/" + fmt(a3.second) +
+                        " - خط الرقبة " + fmt(neck.second) + " - " + note)
+                }
+            }
+        }
+        if (lows.size >= 3) {
+            val a1 = lows[lows.size - 3]
+            val a2 = lows[lows.size - 2]
+            val a3 = lows[lows.size - 1]
+            if (abs(a1.second - a2.second) <= tol && abs(a2.second - a3.second) <= tol &&
+                a3.first - a1.first >= 8) {
+                val neck = highs.filter { it.first > a1.first && it.first < a3.first }
+                    .maxByOrNull { it.second }
+                if (neck != null) {
+                    val note = if (last > neck.second) "✓ مكسور" else "لسه"
+                    out.add("قاع ثلاثي " + fmt(a1.second) + "/" + fmt(a2.second) + "/" + fmt(a3.second) +
+                        " - خط الرقبة " + fmt(neck.second) + " - " + note)
+                }
+            }
+        }
+
+        if (cnt >= 40) {
+            var boxHi = cs[cnt - 31].h
+            var boxLo = cs[cnt - 31].l
+            var k = cnt - 31
+            while (k < cnt - 1) {
+                if (cs[k].h > boxHi) boxHi = cs[k].h
+                if (cs[k].l < boxLo) boxLo = cs[k].l
+                k = k + 1
+            }
+            if (boxHi - boxLo <= 3.0 * atr && boxHi - boxLo >= 0.8 * atr) {
+                val note = when {
+                    last > boxHi -> "✓ مكسور لأعلى"
+                    last < boxLo -> "✓ مكسور لتحت"
+                    else -> "لسه"
+                }
+                out.add("نطاق أفقي " + fmt(boxLo) + "-" + fmt(boxHi) + " - " + note)
+            }
+        }
+
+        if (cnt >= 24) {
+            val move = cs[cnt - 6].c - cs[cnt - 16].c
+            var cHi = cs[cnt - 5].h
+            var cLo = cs[cnt - 5].l
+            var k = cnt - 5
+            while (k < cnt) {
+                if (cs[k].h > cHi) cHi = cs[k].h
+                if (cs[k].l < cLo) cLo = cs[k].l
+                k = k + 1
+            }
+            if (abs(move) >= 2.5 * atr && cHi - cLo <= 1.2 * atr) {
+                val note = if (move > 0) {
+                    if (last > cHi) "✓ مكسور لأعلى" else "لسه"
+                } else {
+                    if (last < cLo) "✓ مكسور لتحت" else "لسه"
+                }
+                out.add("علم " + (if (move > 0) "صاعد" else "هابط") + " - تجميع " +
+                    fmt(cLo) + "-" + fmt(cHi) + " - " + note)
+            }
+            var pHi = cs[cnt - 3].h
+            var pLo = cs[cnt - 3].l
+            k = cnt - 3
+            while (k < cnt) {
+                if (cs[k].h > pHi) pHi = cs[k].h
+                if (cs[k].l < pLo) pLo = cs[k].l
+                k = k + 1
+            }
+            var pHi2 = cs[cnt - 8].h
+            var pLo2 = cs[cnt - 8].l
+            k = cnt - 8
+            while (k < cnt - 3) {
+                if (cs[k].h > pHi2) pHi2 = cs[k].h
+                if (cs[k].l < pLo2) pLo2 = cs[k].l
+                k = k + 1
+            }
+            if (abs(move) >= 2.0 * atr && (pHi - pLo) < 0.75 * (pHi2 - pLo2)) {
+                val note = if (move > 0) {
+                    if (last > pHi) "✓ مكسور لأعلى" else "لسه"
+                } else {
+                    if (last < pLo) "✓ مكسور لتحت" else "لسه"
+                }
+                out.add("علم مثلث - تقارب " + fmt(pLo) + "-" + fmt(pHi) + " - " + note)
+            }
+        }
+
+        if (lows.size >= 2) {
+            val a1 = lows[lows.size - 2]
+            val a2 = lows[lows.size - 1]
+            val gap = a2.first - a1.first
+            if (abs(a1.second - a2.second) <= 0.35 * atr && gap >= 6 && a2.second > a1.second) {
+                val neck = highs.filter { it.first > a1.first && it.first < a2.first }
+                    .maxByOrNull { it.second }
+                if (neck != null) {
+                    val note = if (last > neck.second) "✓ مكسور" else "لسه"
+                    out.add("قاعين دائريين " + fmt(a1.second) + "/" + fmt(a2.second) +
+                        " - خط الرقبة " + fmt(neck.second) + " - " + note)
+                }
+            }
+        }
+
         if (out.isEmpty()) out.add("مفيش نموذج هندسي مكتمل على 5m دلوقتي")
         return out
     }
@@ -447,10 +587,10 @@ object Ext {
             sb.append(" · ").append(freshCross(c5a)).append("\n")
             sb.append(crossAsset())
         }
+
+        sb.append(Ind2.card(c5, c15, c1h))
         return sb.toString()
     }
-
-    private fun nz(v: Double): String = if (v.isNaN()) "—" else fmt(v)
 
     fun eta(distance: Double, atr: Double, tfMinutes: Int): String {
         if (atr.isNaN() || atr <= 0 || distance <= 0) return "غير متاح"
